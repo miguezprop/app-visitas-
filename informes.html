@@ -898,6 +898,11 @@ $('#mtIb').onclick=async()=>{
     }catch(e){}
     const r=await fetch('/.netlify/functions/sync-inmobusqueda?mes='+mes,{method:'POST',headers:{Authorization:'Bearer '+token}});
     let d={}; try{ d=await r.json(); }catch(e){}
+    // Consultas y fichas enviadas de Tokko
+    try{ const rt=await fetch('/.netlify/functions/sync-tokko-consultas?mes='+mes,{method:'POST',headers:{Authorization:'Bearer '+await auth.currentUser.getIdToken()}});
+      let dt={}; try{ dt=await rt.json(); }catch(e){}
+      setTimeout(()=>toast(rt.ok&&dt.ok ? `Tokko: ${dt.consultas} consulta${dt.consultas===1?'':'s'} en ${nombreMes(mes)}` : 'Tokko: '+(dt.error||('error '+rt.status))), 10500);
+    }catch(e){}
     // Zonaprop (desde Tokko): solo se puede para el mes en curso, o el anterior en los primeros días del mes.
     try{ const rz=await fetch('/.netlify/functions/sync-zonaprop?mes='+mes,{method:'POST',headers:{Authorization:'Bearer '+await auth.currentUser.getIdToken()}});
       let dz={}; try{ dz=await rz.json(); }catch(e){}
