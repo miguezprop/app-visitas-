@@ -76,7 +76,7 @@ exports.handler = async (event) => {
     return { statusCode: 403, body: 'Forbidden' };
   }
   if (event.httpMethod !== 'POST') return { statusCode: 405, body: 'Method not allowed' };
-  if (!firmaValida(event)) return { statusCode: 401, body: 'Firma inválida' };
+  if (!firmaValida(event)) { console.warn('wa-webhook: firma inválida (revisar WA_APP_SECRET)'); return { statusCode: 401, body: 'Firma inválida' }; }
 
   let data = {};
   try { data = JSON.parse(event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString('utf8') : event.body || '{}'); } catch (e) {}
@@ -92,6 +92,8 @@ exports.handler = async (event) => {
       }
     }
     const conTexto = pendientes.filter(([c, t]) => c && t);
+    const campos = [...new Set((data.entry || []).flatMap(e => (e.changes || []).map(c => c.field)))];
+    let contadas = 0;
     if (conTexto.length) {
       const props = await propiedades(db);
       const escrituras = [];
@@ -103,7 +105,10 @@ exports.handler = async (event) => {
         }
       }
       await Promise.all(escrituras);
+      contadas = escrituras.length;
     }
+    // Registro sin datos personales: qué tipo de aviso llegó y cuántas consultas se contaron.
+    console.log(`wa-webhook: campos=${campos.join(',') || '-'} mensajes=${pendientes.length} conTexto=${conTexto.length} contadas=${contadas}`);
   } catch (err) {
     console.error('wa-webhook: ' + err.message);
   }
