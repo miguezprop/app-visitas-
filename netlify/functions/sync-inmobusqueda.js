@@ -46,7 +46,7 @@ function nuevaSesion() {
     const buf = Buffer.from(await r.arrayBuffer());
     const ct = (r.headers.get('content-type') || '').toLowerCase();
     let html = buf.toString(/iso-8859|latin1|windows-1252/.test(ct) ? 'latin1' : 'utf8');
-    if (!/charset/.test(ct) && html.includes(' ')) html = buf.toString('latin1');
+    if (!/charset/.test(ct) && html.includes('\uFFFD')) html = buf.toString('latin1');
     return { status: r.status, url: actual, html };
   }
   return { pedir };
@@ -134,13 +134,33 @@ function leerListado(html) {
   return out;
 }
 
+// El listado se carga por detrás (propiedad.listar.json.php) con los filtros por defecto del buscador.
+const FILTROS = { fichas: '0', tipo: '0', operacion: '99', moneda: '0', disponible: '200', publicada: '0', localidad_id: '0', barrio_id: '0',
+  garage: '7', banos: '5000', ubicacionenplanta: '4', actualizado: '0', vendedor: '0', propietario: '0', antiguedad: '200', antiguedad2: '200',
+  estado: '99', estado2: '99', camas: '0', ocupantes: '0', provinciaid: '0', partidoid: '0', localidadid: '0', barrioid: '0',
+  eid: '0', reidc: '0', listado: '0', enrevision: '0' };
+
 async function avisos(s) {
-  const p1 = (await s.pedir(`${BASE}/atlas/propiedad/propiedad.listar.php?pagina=1`)).html;
-  const max = Math.min(30, Math.max(1, ...[...p1.matchAll(/propiedad\.listar\.php\?pagina=(\d+)/g)].map(m => +m[1])));
-  const resto = await enParalelo(Array.from({ length: max - 1 }, (_, i) => i + 2), 6,
-    pag => s.pedir(`${BASE}/atlas/propiedad/propiedad.listar.php?pagina=${pag}`).then(r => r.html));
+  const pag = (await s.pedir(`${BASE}/atlas/propiedad/propiedad.listar.php`)).html;
+  const sid = (pag.match(/name=["']sid["'][^>]*value=["']([^"']*)/i) || pag.match(/value=["']([^"']*)["'][^>]*name=["']sid["']/i) || [])[1] || '';
   const vistos = {}, lista = [];
-  [p1, ...resto].forEach(h => leerListado(h || '').forEach(a => { if (!vistos[a.ib]) { vistos[a.ib] = 1; lista.push(a); } }));
+  for (let pagina = 1; pagina <= 15; pagina++) {
+    const body = new URLSearchParams({ ...FILTROS, sid, pagina: String(pagina) }).toString();
+    const r = await s.pedir(`${BASE}/atlas/propiedad/propiedad.listar.json.php?aleatorio=${Math.random()}`, { method: 'POST', body });
+    let d = null; try { d = JSON.parse(r.html); } catch (e) {}
+    let filas = [];
+    try { filas = typeof d.propiedades === 'string' ? JSON.parse(d.propiedades) : (d.propiedades || []); } catch (e) {}
+    const limpio = v => texto(String(v == null ? '' : v)).join(' ');
+    let nuevos = 0;
+    (Array.isArray(filas) ? filas : []).forEach(f => {
+      const ib = String(f.real_id || (String(f.enlace_ficha || '').match(/id=(\d+)/) || [])[1] || '');
+      if (!ib || vistos[ib]) return;
+      vistos[ib] = 1; nuevos++;
+      lista.push({ ib, titulo: `${limpio(f.tipo)} en ${limpio(f.operacion)}`, direccion: limpio(f.direccion), estado: limpio(f.estado).toUpperCase() });
+    });
+    const total = d ? +d.cantidad_resultados || 0 : 0;
+    if (!nuevos || (total && lista.length >= total)) break;
+  }
   return lista;
 }
 
