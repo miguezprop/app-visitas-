@@ -173,7 +173,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
         <h2 style="margin:0">Informes del mes</h2>
         <select id="mtMes" style="width:auto"></select>
         <div style="flex:1"></div>
-        <button class="btn sec chico" id="mtIb">🏠 Traer consultas de Inmobusqueda</button>
+        <button class="btn sec chico" id="mtIb">🔄 Traer Inmobusqueda y Zonaprop</button>
         <button class="btn sec chico" id="mtCrear">Crear borradores que faltan</button>
       </div>
       <div class="muted chico" style="margin-top:6px">Acá ves los informes del mes de todas las propiedades. Completá lo que figura como faltante, revisá cada informe y mandalo.</div>
@@ -242,7 +242,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
         </div>
         <h4>Exposición</h4>
         <div class="campos">
-          <div><label>Vistas en otros portales</label><input name="vistas" type="number" min="0"><div class="ayuda">Sumá las de ZonaProp, Argenprop y ML. Las de Inmobusqueda se suman solas<span id="ayudaVistasIb"></span>.</div></div>
+          <div><label>Vistas en otros portales</label><input name="vistas" type="number" min="0"><div class="ayuda">Sumá las de Argenprop y ML. Las de Zonaprop e Inmobusqueda se suman solas<span id="ayudaVistasIb"></span>.</div></div>
           <div><label>Fichas enviadas a clientes</label><input name="envios" type="number" min="0"><div class="ayuda">Emails + WhatsApp enviados desde Tokko.</div></div>
           <div><label>¿Tuvo pauta este mes?</label><select name="pauta"><option value="no">No</option><option value="si">Sí</option></select></div>
           <div><label>Inversión en pauta (ARS)</label><input name="inversionPauta" type="number" min="0"></div>
@@ -335,8 +335,9 @@ function conTiempo(p, ms=15000){ return Promise.race([p, new Promise((_,r)=>setT
 const refProp = id => FS.collection(COL).doc(id);
 const refMeses = id => refProp(id).collection('meses');
 
-// Vistas: "vistas" guardado = las cargadas a mano (otros portales); las de Inmobusqueda (vistasIb) se suman solas.
-function conVistasIb(h){ h.vistasOtros = h.vistas ?? null; if(h.vistasIb!=null) h.vistas = (h.vistasOtros==null?0:+h.vistasOtros) + (+h.vistasIb); return h; }
+// Vistas: "vistas" guardado = las cargadas a mano (otros portales); las de Inmobusqueda (vistasIb) y Zonaprop (vistasZp) se suman solas.
+function sumaVistas(h){ return (h.vistasIb==null && h.vistasZp==null) ? h.vistasOtros : z(h.vistasOtros)+z(h.vistasIb)+z(h.vistasZp); }
+function conVistasIb(h){ h.vistasOtros = h.vistas ?? null; h.vistas = sumaVistas(h); return h; }
 const datos = {
   async props(){
     const s = await conTiempo(FS.collection(COL).get());
@@ -432,7 +433,8 @@ function analizar(p, m, hist){
 
   // --- Decisión ---
   let rec='mantener', sug=null;
-  const vistasBajas = vistas!=null && (n(m.vistasProm)? vistas<n(m.vistasProm)*0.8 : vistas<UMBRAL.minVistas);
+  const vZp = n(m.vistasZp) ?? vistas; // para comparar contra el promedio de Zonaprop
+  const vistasBajas = vistas!=null && (n(m.vistasProm)? vZp<n(m.vistasProm)*0.8 : vistas<UMBRAL.minVistas);
   if(m.reservada){ rec='reservada'; }
   else if(esAlq){
     // Alquiler: manda la cantidad de consultas; después, las visitas.
@@ -446,8 +448,8 @@ function analizar(p, m, hist){
   else if(z(m.ofertas)>0) rec='negociar';
   else if(difMerc!=null && difMerc>UMBRAL.sobreMercado){ rec='bajar'; sug=redondear(ref*n(p.m2)*1.03); }
   else if(consultas>=3 && z(m.visitas)===0) rec='presentacion';
-  else if(vistas!=null && (n(m.vistasProm)? vistas<n(m.vistasProm)*0.8 : vistas<UMBRAL.minVistas) && m.pauta!=='si') rec='pauta';
-  else if(vistas!=null && (n(m.vistasProm)? vistas<n(m.vistasProm)*0.8 : vistas<UMBRAL.minVistas) && m.pauta==='si') rec='presentacion';
+  else if(vistas!=null && (n(m.vistasProm)? vZp<n(m.vistasProm)*0.8 : vistas<UMBRAL.minVistas) && m.pauta!=='si') rec='pauta';
+  else if(vistas!=null && (n(m.vistasProm)? vZp<n(m.vistasProm)*0.8 : vistas<UMBRAL.minVistas) && m.pauta==='si') rec='presentacion';
   else if(tasaC!=null && tasaC<UMBRAL.minTasaConsulta){ rec='bajar'; sug=precioAjustado(precio,p); }
   else if(consultas>=3 && z(m.visitas)===0) rec='presentacion';
   else if(dias!=null && dias>UMBRAL.diasAlerta && tot.visitas<3){ rec='bajar'; sug=precioAjustado(precio,p); }
@@ -463,7 +465,7 @@ function analizar(p, m, hist){
   if(tasaC!=null && vistas) pts.push(`De cada 100 personas que vieron el aviso, ${(Math.round(tasaC*10)/10).toLocaleString('es-AR')} consultaron${tasaC<UMBRAL.minTasaConsulta?' — es bajo: la ven, pero no la eligen para consultar':''}.`);
   pts.push(z(m.visitas) ? `Se hicieron <b>${m.visitas} visita${m.visitas>1?'s':''}</b> a la propiedad (${fmt(tot.visitas)} en total).` : `No se concretaron visitas este mes${tot.visitas?` (${fmt(tot.visitas)} en total desde la publicación)`:''}.`);
   if(z(m.ofertas)) pts.push(`Llegó <b>${m.ofertas} oferta${m.ofertas>1?'s':''}</b>${n(m.ofertaMax)?`; la mejor fue de ${usd(m.ofertaMax)} (${pct((n(m.ofertaMax)/precio-1)*-100)} por debajo del precio publicado)`:''}.`);
-  if(vistas!=null && n(m.vistasProm)) pts.push(`En Zonaprop, los avisos similares tienen en promedio <b>${fmt(n(m.vistasProm))} visualizaciones</b>: el de tu propiedad está ${vistas>=n(m.vistasProm)? 'por encima' : 'por debajo'} del promedio (${pct(Math.abs(vistas/n(m.vistasProm)-1)*100)}).`);
+  if(vistas!=null && n(m.vistasProm)) pts.push(`En Zonaprop, los avisos similares tienen en promedio <b>${fmt(n(m.vistasProm))} visualizaciones</b>: el de tu propiedad${m.vistasZp!=null?` tuvo <b>${fmt(vZp)}</b> en Zonaprop y`:''} está ${vZp>=n(m.vistasProm)? 'por encima' : 'por debajo'} del promedio (${pct(Math.abs(vZp/n(m.vistasProm)-1)*100)}).`);
   if(pm2 && p.operacion!=='Alquiler') pts.push(`El precio publicado equivale a <b>${usd(pm2)}/m²</b>${difMerc!=null?`, un ${pct(Math.abs(difMerc))} ${difMerc>=0?'por encima':'por debajo'} del valor de referencia de la zona (${usd(ref)}/m²)`:''}.`);
   if(m.reservada) pts.push(`<b>La propiedad se reservó${m.fechaReserva?` el ${m.fechaReserva.split('-').reverse().join('/')}`:''}</b>${z(m.visitas)?', luego de una de las visitas del mes':''}.`);
   if(dias!=null && !m.reservada) pts.push(`Lleva <b>${dias} días publicada</b> (desde el ${fechaPubTxt(p)}).`);
@@ -513,7 +515,7 @@ function analizarTri(p, m, hist, completo){
     ptsT.push(`<b>Con pauta</b> (${con.length} mes${con.length>1?'es':''}): ${cc} consultas y ${vc} visita${vc===1?'':'s'}. <b>Sin pauta</b> (${sin.length} mes${sin.length>1?'es':''}): ${cs===0?'no ingresaron consultas':cs+' consultas'} y ${vs===0?'ninguna visita':vs+' visita'+(vs===1?'':'s')}.`); }
   if(completo && t.mesesPauta>1 && t.inversion) ptsT.push(`En total invertimos <b>$${fmt(t.inversion)}</b> en pauta, en ${t.mesesPauta} meses de campaña.`);
   if(!completo) ptsT.push(`Desde la publicación, la propiedad acumula ${a.tot.consultas} consultas y ${a.tot.visitas} visitas${a.tot.ofertas?`, con ${a.tot.ofertas} ofertas`:', sin ofertas'}.`);
-  if(n(m.vistasProm) && a.vistas!=null) ptsT.push(`En Zonaprop, el aviso tuvo ${fmt(a.vistas)} visualizaciones el último mes contra un promedio de ${fmt(n(m.vistasProm))} en avisos similares.`);
+  if(n(m.vistasProm) && a.vistas!=null) ptsT.push(`En Zonaprop, el aviso tuvo ${fmt(n(m.vistasZp)??a.vistas)} visualizaciones el último mes contra un promedio de ${fmt(n(m.vistasProm))} en avisos similares.`);
   if(a.pm2 && p.operacion!=='Alquiler') ptsT.push(`El precio publicado equivale a <b>${usd(a.pm2)}/m²</b>${a.difMerc!=null?`, un ${pct(Math.abs(a.difMerc))} ${a.difMerc>=0?'por encima':'por debajo'} del valor de referencia de la zona`:''}.`);
   if(m.reservada) ptsT.push(`<b>La propiedad se reservó${m.fechaReserva?` el ${m.fechaReserva.split('-').reverse().join('/')}`:''}</b>.`);
   else if(a.dias!=null) ptsT.push(`Lleva <b>${a.dias} días publicada</b> (desde el ${fechaPubTxt(p)}).`);
@@ -721,7 +723,7 @@ function abrirMes(mes){
   const ex = mes ? HIST.find(h=>h.mes===mes) : null;
   f.mes.value = mes || hoyYM();
   f.precio.value = ex ? (ex.precio??'') : (ACTUAL.precio??'');
-  if(ex){ f.vistas.value = ex.vistasOtros ?? ''; $('#ayudaVistasIb').textContent = ex.vistasIb!=null ? ` (este mes: ${ex.vistasIb})` : ''; ['envios','inversionPauta','cWeb','cWa','cTel','cOtros','cIb','visitas','ofertas','ofertaMax','devoluciones','fechaReserva'].forEach(k=>f[k].value=ex[k]??''); f.pauta.value=ex.pauta||'no'; f.reservada.value=ex.reservada?'si':'no'; }
+  if(ex){ f.vistas.value = ex.vistasOtros ?? ''; $('#ayudaVistasIb').textContent = [ex.vistasZp!=null?`Zonaprop ${ex.vistasZp}`:'', ex.vistasIb!=null?`Inmobusqueda ${ex.vistasIb}`:''].filter(Boolean).map((x,i,a)=>i?x:' (este mes: '+x).join(', ')+((ex.vistasZp!=null||ex.vistasIb!=null)?')':''); ['envios','inversionPauta','cWeb','cWa','cTel','cOtros','cIb','visitas','ofertas','ofertaMax','devoluciones','fechaReserva'].forEach(k=>f[k].value=ex[k]??''); f.pauta.value=ex.pauta||'no'; f.reservada.value=ex.reservada?'si':'no'; }
   $('#mTitulo').textContent = ex ? 'Editar '+nombreMes(mes) : 'Cargar actividad del mes';
   $('#mSub').textContent = ACTUAL.direccion;
   ir('vMes');
@@ -733,7 +735,7 @@ $('#fMes').onsubmit=async e=>{
   const o={...ex, mes, pauta:f.pauta.value, devoluciones:f.devoluciones.value.trim(), reservada:f.reservada.value==='si', fechaReserva:f.fechaReserva.value||null};
   delete o.id;
   ['precio','envios','inversionPauta','cWeb','cWa','cTel','cOtros','cIb','visitas','ofertas','ofertaMax'].forEach(k=>o[k]=n(f[k].value));
-  o.vistasOtros = n(f.vistas.value); o.vistas = o.vistasIb!=null ? z(o.vistasOtros)+(+o.vistasIb) : o.vistasOtros;
+  o.vistasOtros = n(f.vistas.value); o.vistas = sumaVistas(o);
   const histTmp = HIST.filter(h=>h.mes!==mes).concat([o]).sort((a,b)=>a.mes.localeCompare(b.mes));
   const a = analizar(ACTUAL,o,histTmp);
   o.rec=a.rec; o.precioSug=a.sug; o.texto=textoReco(a.rec,a,ACTUAL,o); o.textoEditado=false;
@@ -888,11 +890,16 @@ $('#mtIb').onclick=async()=>{
     const token=await auth.currentUser.getIdToken();
     const r=await fetch('/.netlify/functions/sync-inmobusqueda?mes='+mes,{method:'POST',headers:{Authorization:'Bearer '+token}});
     let d={}; try{ d=await r.json(); }catch(e){}
-    if(!r.ok || !d.ok){ toast('Inmobusqueda: '+(d.error||('error '+r.status))); return; }
+    // Zonaprop (desde Tokko): solo se puede para el mes en curso, o el anterior en los primeros días del mes.
+    try{ const rz=await fetch('/.netlify/functions/sync-zonaprop?mes='+mes,{method:'POST',headers:{Authorization:'Bearer '+await auth.currentUser.getIdToken()}});
+      let dz={}; try{ dz=await rz.json(); }catch(e){}
+      setTimeout(()=>toast(rz.ok&&dz.ok ? `Zonaprop: vistas de ${dz.conVistas} avisos` : 'Zonaprop: '+(dz.error||('error '+rz.status))), 3500);
+    }catch(e){ setTimeout(()=>toast('No se pudo conectar con Tokko para Zonaprop'),3500); }
+    if(!r.ok || !d.ok){ toast('Inmobusqueda: '+(d.error||('error '+r.status))); await abrirMesTodos(mes); return; }
     toast(`Inmobusqueda: ${d.total} consulta${d.total===1?'':'s'} en ${nombreMes(mes)}, vistas del mes en ${d.conVistas} de ${d.cruzados} avisos${d.sinCruzar.length?` (${d.sinCruzar.length} aviso${d.sinCruzar.length>1?'s':''} sin cruzar)`:''}`);
     await abrirMesTodos(mes);
   }catch(e){ toast('No se pudo conectar con Inmobusqueda'); }
-  finally{ b.disabled=false; b.textContent='🏠 Traer consultas de Inmobusqueda'; }
+  finally{ b.disabled=false; b.textContent='🔄 Traer Inmobusqueda y Zonaprop'; }
 };
 $('#mtCrear').onclick=async()=>{ const mes=$('#mtMes').value; const b=$('#mtCrear'); b.disabled=true;
   for(const it of MT){ if(!it.m){ try{ await crearBorrador(it,mes); }catch(e){} } }
