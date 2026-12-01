@@ -45,3 +45,7 @@
 # Día 1 de cada mes, 9:29 hora Argentina: consultas y fichas enviadas de Tokko (mes anterior)
 [functions."tokko-consultas-mensual"]
   schedule = "29 12 1 * *"
+
+# Día 1 de cada mes, 9:05 hora Argentina: consultas de WhatsApp del mes anterior (webhook de Meta)
+[functions."whatsapp-mensual"]
+  schedule = "5 12 1 * *"

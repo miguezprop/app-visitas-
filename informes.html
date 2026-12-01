@@ -898,6 +898,11 @@ $('#mtIb').onclick=async()=>{
     }catch(e){}
     const r=await fetch('/.netlify/functions/sync-inmobusqueda?mes='+mes,{method:'POST',headers:{Authorization:'Bearer '+token}});
     let d={}; try{ d=await r.json(); }catch(e){}
+    // Consultas de WhatsApp (las junta el webhook de Meta)
+    try{ const rw=await fetch('/.netlify/functions/sync-whatsapp?mes='+mes,{method:'POST',headers:{Authorization:'Bearer '+token}});
+      let dw={}; try{ dw=await rw.json(); }catch(e){}
+      setTimeout(()=>toast(rw.ok&&dw.ok ? `WhatsApp: ${dw.consultas} consulta${dw.consultas===1?'':'s'} en ${nombreMes(mes)}` : 'WhatsApp: '+(dw.error||('error '+rw.status))), 14000);
+    }catch(e){}
     // Consultas y fichas enviadas de Tokko
     try{ const rt=await fetch('/.netlify/functions/sync-tokko-consultas?mes='+mes,{method:'POST',headers:{Authorization:'Bearer '+await auth.currentUser.getIdToken()}});
       let dt={}; try{ dt=await rt.json(); }catch(e){}
