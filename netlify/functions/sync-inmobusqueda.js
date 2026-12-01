@@ -2,7 +2,8 @@
 // - Entra al panel de Inmobusqueda con el usuario de la inmobiliaria.
 // - Lee el listado de "Propiedades > Consultas" y cuenta cuántas hubo por propiedad en el mes.
 // - Cruza cada aviso con la propiedad de los informes por dirección y guarda la cantidad
-//   en el mes de esa propiedad (campo "cIb"). Solo guarda cantidades: ni nombres, ni teléfonos, ni mails.
+//   en el mes de esa propiedad (campo "cIb").
+// - Lee las vistas de la ficha de cada aviso (son acumuladas) y calcula las del mes (campo "vistasIb"). Solo guarda cantidades: ni nombres, ni teléfonos, ni mails.
 // Se usa desde informes.html (botón) y lo corre solo el día 1 de cada mes (inmobusqueda-mensual.js).
 // Necesita en Netlify: INMOBUSQUEDA_USUARIO e INMOBUSQUEDA_PASSWORD.
 const admin = require('firebase-admin');
@@ -45,7 +46,7 @@ function nuevaSesion() {
     const buf = Buffer.from(await r.arrayBuffer());
     const ct = (r.headers.get('content-type') || '').toLowerCase();
     let html = buf.toString(/iso-8859|latin1|windows-1252/.test(ct) ? 'latin1' : 'utf8');
-    if (!/charset/.test(ct) && html.includes('�')) html = buf.toString('latin1');
+    if (!/charset/.test(ct) && html.includes(' ')) html = buf.toString('latin1');
     return { status: r.status, url: actual, html };
   }
   return { pedir };
@@ -92,9 +93,15 @@ function leerPagina(html) {
   return out;
 }
 
-async function consultasDelMes(mes) {
-  const s = nuevaSesion();
-  let html = await ingresar(s);
+async function enParalelo(items, cuantos, fn) {
+  const out = new Array(items.length); let i = 0;
+  await Promise.all(Array.from({ length: Math.min(cuantos, items.length) }, async () => {
+    while (i < items.length) { const k = i++; try { out[k] = await fn(items[k]); } catch (e) { out[k] = null; } }
+  }));
+  return out;
+}
+
+async function consultasDelMes(s, html, mes) {
   const desde = mes + '-01', hasta = mes + '-31';
   const vistas = new Set(), lista = [];
   for (let pag = 1; pag <= 150; pag++) {
@@ -111,6 +118,38 @@ async function consultasDelMes(mes) {
     if (items.every(c => c.fecha < desde)) break;
   }
   return lista;
+}
+
+// Listado de avisos (Propiedades > Buscar): código IB, título, dirección y estado.
+function leerListado(html) {
+  const out = [];
+  for (const t of html.split(/<tr[\s>]/i).slice(1)) {
+    const id = (t.match(/propiedad\.ficha\.php\?id=(\d+)/) || [])[1];
+    if (!id) continue;
+    const tit = t.match(/property-title[^>]*>([\s\S]*?)<\/div>/i), dir = t.match(/property-address[^>]*>([\s\S]*?)<\/div>/i);
+    const linea = x => x ? texto(x[1]).join(' ') : '';
+    const estado = (texto(t).join(' ').match(/\b(ALQUILADA|VENDIDA|RESERVADA|DISPONIBLE|PAUSADA|SUSPENDIDA)\b/i) || [])[1] || '';
+    out.push({ ib: id, titulo: linea(tit), direccion: linea(dir), estado: estado.toUpperCase() });
+  }
+  return out;
+}
+
+async function avisos(s) {
+  const p1 = (await s.pedir(`${BASE}/atlas/propiedad/propiedad.listar.php?pagina=1`)).html;
+  const max = Math.min(30, Math.max(1, ...[...p1.matchAll(/propiedad\.listar\.php\?pagina=(\d+)/g)].map(m => +m[1])));
+  const resto = await enParalelo(Array.from({ length: max - 1 }, (_, i) => i + 2), 6,
+    pag => s.pedir(`${BASE}/atlas/propiedad/propiedad.listar.php?pagina=${pag}`).then(r => r.html));
+  const vistos = {}, lista = [];
+  [p1, ...resto].forEach(h => leerListado(h || '').forEach(a => { if (!vistos[a.ib]) { vistos[a.ib] = 1; lista.push(a); } }));
+  return lista;
+}
+
+// Ficha del aviso: vistas acumuladas desde que se publicó y fecha de publicación en Inmobusqueda.
+async function ficha(s, ib) {
+  const t = texto((await s.pedir(`${BASE}/atlas/propiedad/propiedad.ficha.php?id=${ib}`)).html).join(' ');
+  const v = t.match(/Ficha en inmobusqueda\s*:\s*([\d.]+)\s*Vistas/i);
+  const f = t.match(/Publicada\s*:\s*(\d{2})-(\d{2})-(\d{4})/i);
+  return v ? { total: +v[1].replace(/\./g, ''), publicada: f ? `${f[3]}-${f[2]}-${f[1]}` : null } : null;
 }
 
 /* ---------- Cruce con las propiedades de los informes ---------- */
@@ -143,47 +182,109 @@ function buscarPropiedad(props, aviso) {
   return cand.length === 1 ? cand[0].p : null;
 }
 
+function hoyAR() { return new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10); }
+function mesSiguiente(mes) { const [y, m] = mes.split('-').map(Number); return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7); }
+
+// Vistas del mes = vistas acumuladas al empezar el mes siguiente − vistas acumuladas al empezar el mes.
+// Las acumuladas se anotan cada vez que corre (el día 1 de cada mes, solo). El primer mes solo se puede
+// calcular si el aviso se publicó dentro de ese mes.
+function vistasDelMes(hist, mes, total, publicada) {
+  const hoy = hoyAR(), sig = mesSiguiente(mes);
+  const primera = (desde, hasta) => Object.keys(hist || {}).filter(d => d >= desde && d <= hasta).sort()[0];
+  let fin = null;
+  if (hoy < sig + '-01') fin = total; // mes en curso: lo que va del mes
+  else { const d = primera(sig + '-01', sig + '-03'); fin = d ? hist[d] : (hoy <= sig + '-03' ? total : null); }
+  let ini = null;
+  const d0 = primera(mes + '-01', mes + '-03');
+  if (d0) ini = hist[d0];
+  else if (publicada && publicada >= mes + '-01') ini = 0;
+  return ini != null && fin != null ? Math.max(0, fin - ini) : null;
+}
+
 async function sincronizar(mes) {
   const db = admin.firestore();
-  const consultas = await consultasDelMes(mes);
-
-  const avisos = {};
-  consultas.forEach(c => {
-    avisos[c.ib] = avisos[c.ib] || { ib: c.ib, titulo: c.titulo, direccion: c.direccion, cantidad: 0 };
-    avisos[c.ib].cantidad++;
-  });
+  const hoy = hoyAR();
+  const s = nuevaSesion();
+  const html = await ingresar(s);
+  const [consultas, lista] = [await consultasDelMes(s, html, mes), await avisos(s)];
 
   const snap = await db.collection(COL).get();
   const props = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  const porId = Object.fromEntries(props.map(p => [p.id, p]));
 
-  const porProp = {}, sinCruzar = [];
-  for (const a of Object.values(avisos)) {
-    const p = buscarPropiedad(props, a);
-    if (!p) { sinCruzar.push(a); continue; }
-    porProp[p.id] = (porProp[p.id] || 0) + a.cantidad;
-    if (p.codigoIb !== a.ib) await db.collection(COL).doc(p.id).set({ codigoIb: a.ib }, { merge: true });
+  // 1) Cada aviso publicado en Inmobusqueda con su propiedad de los informes.
+  const ibAProp = {};
+  for (const a of lista) {
+    const fijo = props.find(p => p.codigoIb === a.ib);
+    if (fijo) { ibAProp[a.ib] = fijo.id; continue; }
+    if (/ALQUILADA|VENDIDA/.test(a.estado)) continue;
+    const p = buscarPropiedad(props.filter(x => !x.bajaTokko), a);
+    if (p) ibAProp[a.ib] = p.id;
+  }
+  const propAIb = {};
+  Object.entries(ibAProp).forEach(([ib, id]) => {
+    const a = lista.find(x => x.ib === ib);
+    const actual = propAIb[id] && lista.find(x => x.ib === propAIb[id]);
+    if (!actual || (/ALQUILADA|VENDIDA/.test(actual.estado) && !/ALQUILADA|VENDIDA/.test(a.estado))) propAIb[id] = ib;
+  });
+
+  // 2) Consultas del mes por propiedad.
+  const porAviso = {};
+  consultas.forEach(c => {
+    porAviso[c.ib] = porAviso[c.ib] || { ib: c.ib, titulo: c.titulo, direccion: c.direccion, cantidad: 0 };
+    porAviso[c.ib].cantidad++;
+  });
+  const consultasProp = {}, sinCruzar = [];
+  for (const a of Object.values(porAviso)) {
+    const id = ibAProp[a.ib] || (buscarPropiedad(props, a) || {}).id;
+    if (!id) { sinCruzar.push(a); continue; }
+    consultasProp[id] = (consultasProp[id] || 0) + a.cantidad;
   }
 
-  // Guarda la cantidad en el mes de cada propiedad. Si ya había un número de Inmobusqueda y ahora es 0, lo pone en 0.
-  let actualizadas = 0;
-  for (const p of props) {
+  // 3) Vistas: se lee la ficha de cada aviso cruzado.
+  const ids = Object.keys(propAIb);
+  const fichas = await enParalelo(ids, 8, id => ficha(s, propAIb[id]));
+  const vistasProp = {};
+  ids.forEach((id, i) => { if (fichas[i]) vistasProp[id] = fichas[i]; });
+
+  // 4) Guardar.
+  let actualizadas = 0, conVistas = 0;
+  await enParalelo(props, 8, async p => {
+    const cambiosProp = {};
+    if (propAIb[p.id] && p.codigoIb !== propAIb[p.id]) cambiosProp.codigoIb = propAIb[p.id];
+    const f = vistasProp[p.id];
+    let vMes = null;
+    if (f) {
+      const hist = { ...(p.ibVistas || {}) };
+      vMes = vistasDelMes(hist, mes, f.total, f.publicada);
+      hist[hoy] = f.total;
+      cambiosProp.ibVistas = hist;
+      if (f.publicada) cambiosProp.ibPublicada = f.publicada;
+    }
+    if (Object.keys(cambiosProp).length) await db.collection(COL).doc(p.id).set(cambiosProp, { merge: true });
+
     const ref = db.collection(COL).doc(p.id).collection('meses').doc(mes);
-    const cant = porProp[p.id] || 0;
     const doc = await ref.get();
     const ex = doc.exists ? doc.data() : null;
-    if (!ex && !cant) continue;
-    if (ex && ex.cIb === cant) continue;
-    const cambios = { mes, cIb: cant, ibAuto: true };
-    // Si la recomendación se había calculado con otros números y el texto no se editó a mano, se vuelve a calcular al abrirla.
-    if (ex && ex.rec && !ex.textoEditado) cambios.rec = admin.firestore.FieldValue.delete();
+    const cant = consultasProp[p.id] || 0;
+    const cambios = {};
+    if (cant || (ex && ex.cIb != null)) { if (!ex || ex.cIb !== cant) cambios.cIb = cant; }
+    if (vMes != null && (!ex || ex.vistasIb !== vMes)) cambios.vistasIb = vMes;
+    if (f && (!ex || ex.vistasIbTotal !== f.total)) cambios.vistasIbTotal = f.total;
+    if (vMes != null) conVistas++;
+    if (!Object.keys(cambios).length) return;
+    if (!ex && cambios.cIb == null && cambios.vistasIb == null) return; // no crear meses solo con el total
+    cambios.mes = mes; cambios.ibAuto = true;
+    if (ex && ex.rec && !ex.textoEditado && (cambios.cIb != null || cambios.vistasIb != null)) cambios.rec = admin.firestore.FieldValue.delete();
     await ref.set(cambios, { merge: true });
     actualizadas++;
-  }
+  });
 
   const res = {
     mes, ultimaSync: new Date().toISOString(),
-    total: consultas.length, avisos: Object.keys(avisos).length,
-    cruzadas: Object.values(porProp).reduce((s, x) => s + x, 0), actualizadas,
+    total: consultas.length, avisos: lista.filter(a => !/ALQUILADA|VENDIDA/.test(a.estado)).length,
+    cruzados: ids.length, conVistas,
+    cruzadas: Object.values(consultasProp).reduce((x, y) => x + y, 0), actualizadas,
     sinCruzar: sinCruzar.sort((a, b) => b.cantidad - a.cantidad)
   };
   await db.collection(CFG).doc('inmobusqueda').set({ ...res, ['mes_' + mes]: res.ultimaSync }, { merge: true });
@@ -216,4 +317,4 @@ exports.handler = async (event) => {
   }
 };
 
-exports._interno = { sincronizar, mesAnterior, leerPagina, coincide };
+exports._interno = { sincronizar, mesAnterior, leerPagina, leerListado, coincide, vistasDelMes };
