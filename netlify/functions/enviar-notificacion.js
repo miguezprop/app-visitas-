@@ -41,4 +41,16 @@ exports.handler = async (event) => {
           // solo la próxima vez que esa persona abra la app en ese celular.
           actualizacion.token = admin.firestore.FieldValue.delete();
           actualizacion.tokenInvalido = true;
-          actualizacion.tokenInvalidoEn = admin.firestore.FieldValue.serverTimestamp()
+          actualizacion.tokenInvalidoEn = admin.firestore.FieldValue.serverTimestamp();
+        }
+        await db.collection('dispositivos').doc(idDispositivo).update(actualizacion).catch(() => {});
+      }
+      console.warn('[enviar-notificacion] No se pudo enviar:', errEnvio.code || errEnvio.message);
+      return { statusCode: 502, body: JSON.stringify({ ok: false, error: errEnvio.code || errEnvio.message }) };
+    }
+
+    return { statusCode: 200, body: JSON.stringify({ ok: true }) };
+  } catch (err) {
+    return { statusCode: 500, body: JSON.stringify({ ok: false, error: err.message }) };
+  }
+};
