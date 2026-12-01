@@ -126,8 +126,6 @@ async function sincronizar(mes) {
     if (st.exposicion != null) cambios.exposicionZp = st.exposicion;
     if (st.interesados != null) cambios.interesadosZp = st.interesados;
     if (ex && ex.vistasZp === cambios.vistasZp && ex.vistasProm === cambios.vistasProm) return;
-    // Las vistas cargadas a mano hasta ahora eran las de Zonaprop: se guardan aparte para no contarlas dos veces.
-    if (ex && ex.vistasZp == null && ex.vistas != null && ex.vistasAntesZp == null) { cambios.vistasAntesZp = ex.vistas; cambios.vistas = null; }
     if (ex && ex.rec && !ex.textoEditado) cambios.rec = admin.firestore.FieldValue.delete();
     await ref.set(cambios, { merge: true });
     actualizadas++;
@@ -158,4 +156,4 @@ exports.handler = async (event) => {
   }
 };
 
-exports._interno = { sincronizar, mesAnterior };
+exports._interno = { sincronizar, mesAnterior, nuevaSesion, ingresar, enParalelo };
