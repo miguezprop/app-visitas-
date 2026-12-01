@@ -242,7 +242,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
         </div>
         <h4>Exposición</h4>
         <div class="campos">
-          <div><label>Vistas totales del aviso</label><input name="vistas" type="number" min="0"><div class="ayuda">No viene en el Excel de Tokko: sumá las vistas de los portales (ZonaProp, Argenprop, ML).</div></div>
+          <div><label>Vistas en otros portales</label><input name="vistas" type="number" min="0"><div class="ayuda">Sumá las de ZonaProp, Argenprop y ML. Las de Inmobusqueda se suman solas<span id="ayudaVistasIb"></span>.</div></div>
           <div><label>Fichas enviadas a clientes</label><input name="envios" type="number" min="0"><div class="ayuda">Emails + WhatsApp enviados desde Tokko.</div></div>
           <div><label>¿Tuvo pauta este mes?</label><select name="pauta"><option value="no">No</option><option value="si">Sí</option></select></div>
           <div><label>Inversión en pauta (ARS)</label><input name="inversionPauta" type="number" min="0"></div>
@@ -335,6 +335,8 @@ function conTiempo(p, ms=15000){ return Promise.race([p, new Promise((_,r)=>setT
 const refProp = id => FS.collection(COL).doc(id);
 const refMeses = id => refProp(id).collection('meses');
 
+// Vistas: "vistas" guardado = las cargadas a mano (otros portales); las de Inmobusqueda (vistasIb) se suman solas.
+function conVistasIb(h){ h.vistasOtros = h.vistas ?? null; if(h.vistasIb!=null) h.vistas = (h.vistasOtros==null?0:+h.vistasOtros) + (+h.vistasIb); return h; }
 const datos = {
   async props(){
     const s = await conTiempo(FS.collection(COL).get());
@@ -348,9 +350,9 @@ const datos = {
   },
   async meses(id){
     const s = await conTiempo(refMeses(id).get());
-    return s.docs.map(x=>({id:x.id, ...x.data()})).sort((a,b)=>a.mes.localeCompare(b.mes));
+    return s.docs.map(x=>conVistasIb({id:x.id, ...x.data()})).sort((a,b)=>a.mes.localeCompare(b.mes));
   },
-  async guardarMes(id, mes, obj){ await refMeses(id).doc(mes).set(obj); },
+  async guardarMes(id, mes, obj){ const o={...obj}; if('vistasOtros' in o){ o.vistas=o.vistasOtros; delete o.vistasOtros; } await refMeses(id).doc(mes).set(o); },
   async estado(){ const d=await conTiempo(FS.collection(CFG).doc('mensual').get()); return d.exists? d.data():null; },
   async guardarEstado(o){ await FS.collection(CFG).doc('mensual').set(o); },
   async borrarMes(id, mes){ await refMeses(id).doc(mes).delete(); }
@@ -715,11 +717,11 @@ $('#bBorrarProp').onclick=async()=>{
 /* ===== Cargar mes ===== */
 $('#bCargarMes').onclick=()=>abrirMes(null);
 function abrirMes(mes){
-  const f=$('#fMes'); f.reset();
+  const f=$('#fMes'); f.reset(); $('#ayudaVistasIb').textContent='';
   const ex = mes ? HIST.find(h=>h.mes===mes) : null;
   f.mes.value = mes || hoyYM();
   f.precio.value = ex ? (ex.precio??'') : (ACTUAL.precio??'');
-  if(ex){ ['vistas','envios','inversionPauta','cWeb','cWa','cTel','cOtros','cIb','visitas','ofertas','ofertaMax','devoluciones','fechaReserva'].forEach(k=>f[k].value=ex[k]??''); f.pauta.value=ex.pauta||'no'; f.reservada.value=ex.reservada?'si':'no'; }
+  if(ex){ f.vistas.value = ex.vistasOtros ?? ''; $('#ayudaVistasIb').textContent = ex.vistasIb!=null ? ` (este mes: ${ex.vistasIb})` : ''; ['envios','inversionPauta','cWeb','cWa','cTel','cOtros','cIb','visitas','ofertas','ofertaMax','devoluciones','fechaReserva'].forEach(k=>f[k].value=ex[k]??''); f.pauta.value=ex.pauta||'no'; f.reservada.value=ex.reservada?'si':'no'; }
   $('#mTitulo').textContent = ex ? 'Editar '+nombreMes(mes) : 'Cargar actividad del mes';
   $('#mSub').textContent = ACTUAL.direccion;
   ir('vMes');
@@ -730,7 +732,8 @@ $('#fMes').onsubmit=async e=>{
   const ex = HIST.find(h=>h.mes===mes) || {};
   const o={...ex, mes, pauta:f.pauta.value, devoluciones:f.devoluciones.value.trim(), reservada:f.reservada.value==='si', fechaReserva:f.fechaReserva.value||null};
   delete o.id;
-  ['precio','vistas','envios','inversionPauta','cWeb','cWa','cTel','cOtros','cIb','visitas','ofertas','ofertaMax'].forEach(k=>o[k]=n(f[k].value));
+  ['precio','envios','inversionPauta','cWeb','cWa','cTel','cOtros','cIb','visitas','ofertas','ofertaMax'].forEach(k=>o[k]=n(f[k].value));
+  o.vistasOtros = n(f.vistas.value); o.vistas = o.vistasIb!=null ? z(o.vistasOtros)+(+o.vistasIb) : o.vistasOtros;
   const histTmp = HIST.filter(h=>h.mes!==mes).concat([o]).sort((a,b)=>a.mes.localeCompare(b.mes));
   const a = analizar(ACTUAL,o,histTmp);
   o.rec=a.rec; o.precioSug=a.sug; o.texto=textoReco(a.rec,a,ACTUAL,o); o.textoEditado=false;
@@ -886,7 +889,7 @@ $('#mtIb').onclick=async()=>{
     const r=await fetch('/.netlify/functions/sync-inmobusqueda?mes='+mes,{method:'POST',headers:{Authorization:'Bearer '+token}});
     let d={}; try{ d=await r.json(); }catch(e){}
     if(!r.ok || !d.ok){ toast('Inmobusqueda: '+(d.error||('error '+r.status))); return; }
-    toast(`Inmobusqueda: ${d.total} consulta${d.total===1?'':'s'} en ${nombreMes(mes)}${d.sinCruzar.length?` (${d.sinCruzar.length} aviso${d.sinCruzar.length>1?'s':''} sin cruzar)`:''}`);
+    toast(`Inmobusqueda: ${d.total} consulta${d.total===1?'':'s'} en ${nombreMes(mes)}, vistas del mes en ${d.conVistas} de ${d.cruzados} avisos${d.sinCruzar.length?` (${d.sinCruzar.length} aviso${d.sinCruzar.length>1?'s':''} sin cruzar)`:''}`);
     await abrirMesTodos(mes);
   }catch(e){ toast('No se pudo conectar con Inmobusqueda'); }
   finally{ b.disabled=false; b.textContent='🏠 Traer consultas de Inmobusqueda'; }
