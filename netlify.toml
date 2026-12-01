@@ -37,3 +37,7 @@
 # Día 1 de cada mes, 9:23 hora Argentina: estadísticas de Zonaprop (últimos 30 días = mes anterior)
 [functions."zonaprop-mensual"]
   schedule = "23 12 1 * *"
+
+# Día 1 de cada mes, 9:11 hora Argentina: visitas del mes anterior (app de Visitas) a los informes
+[functions."visitas-mensual"]
+  schedule = "11 12 1 * *"
