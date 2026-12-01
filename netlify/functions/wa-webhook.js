@@ -48,6 +48,9 @@ function propiedadesEnTexto(texto, props) {
   return [...ids];
 }
 
+// Mensaje con la ficha de la propiedad: link de la web o código de Tokko / Inmobusqueda.
+const tieneFicha = t => /\/(?:p|propiedad|property)\/\d{5,9}|\b[A-Z]{3}\d{6,9}\b|\bIB-?\d{5,7}\b/i.test(String(t || ''));
+
 function textoDe(msg) {
   if (!msg) return '';
   return [msg.text && msg.text.body, msg.image && msg.image.caption, msg.document && msg.document.caption,
@@ -87,8 +90,8 @@ exports.handler = async (event) => {
     for (const entry of data.entry || []) {
       for (const ch of entry.changes || []) {
         const v = ch.value || {};
-        if (ch.field === 'messages') (v.messages || []).forEach(m => pendientes.push([m.from, textoDe(m), +m.timestamp]));
-        if (ch.field === 'smb_message_echoes') (v.message_echoes || []).forEach(m => pendientes.push([m.to, textoDe(m), +m.timestamp]));
+        if (ch.field === 'messages') (v.messages || []).forEach(m => pendientes.push([m.from, textoDe(m), +m.timestamp, false]));
+        if (ch.field === 'smb_message_echoes') (v.message_echoes || []).forEach(m => pendientes.push([m.to, textoDe(m), +m.timestamp, true]));
       }
     }
     const conTexto = pendientes.filter(([c, t]) => c && t);
@@ -97,11 +100,15 @@ exports.handler = async (event) => {
     if (conTexto.length) {
       const props = await propiedades(db);
       const escrituras = [];
-      for (const [contacto, texto, ts] of conTexto) {
+      for (const [contacto, texto, ts, deLaInmobiliaria] of conTexto) {
         const mes = mesAR(ts);
+        const ficha = deLaInmobiliaria && tieneFicha(texto);
         for (const prop of propiedadesEnTexto(texto, props)) {
           const id = `${cifrar(contacto)}_${prop}_${mes}`;
-          escrituras.push(db.collection(DESTINO).doc(id).set({ prop, mes, visto: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }));
+          const datos = { prop, mes, visto: admin.firestore.FieldValue.serverTimestamp() };
+          // Si la inmobiliaria le mandó la ficha (link o código), cuenta también como ficha enviada.
+          if (ficha) datos.ficha = true;
+          escrituras.push(db.collection(DESTINO).doc(id).set(datos, { merge: true }));
         }
       }
       await Promise.all(escrituras);
