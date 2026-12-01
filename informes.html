@@ -173,7 +173,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
         <h2 style="margin:0">Informes del mes</h2>
         <select id="mtMes" style="width:auto"></select>
         <div style="flex:1"></div>
-        <button class="btn sec chico" id="mtIb">🔄 Traer Inmobusqueda y Zonaprop</button>
+        <button class="btn sec chico" id="mtIb">🔄 Traer datos automáticos</button>
         <button class="btn sec chico" id="mtCrear">Crear borradores que faltan</button>
       </div>
       <div class="muted chico" style="margin-top:6px">Acá ves los informes del mes de todas las propiedades. Completá lo que figura como faltante, revisá cada informe y mandalo.</div>
@@ -881,6 +881,8 @@ async function pintarIbInfo(mes){
     if(!s || !s['mes_'+mes]){ $('#mtIbInfo').textContent='Inmobusqueda: todavía no se trajeron las consultas de este mes.'; return; }
     let t=`Inmobusqueda: consultas traídas el ${fechaHora(s['mes_'+mes])}.`;
     if(s.mes===mes){ t+=` ${s.total} consulta${s.total===1?'':'s'} en el mes.`; if(s.sinCruzar && s.sinCruzar.length) t+=` Sin cruzar con ninguna propiedad: ${s.sinCruzar.map(x=>`${x.direccion||'IB-'+x.ib} (${x.cantidad})`).join(', ')}.`; }
+    try{ const dv=await FS.collection(CFG).doc('visitas').get(); const v=dv.exists?dv.data():null;
+      if(v && v.mes===mes && v.sinCruzar && v.sinCruzar.length) t+=` Visitas sin cruzar con ninguna propiedad: ${v.sinCruzar.map(x=>`${x.direccion} (${x.cantidad})`).join(', ')}.`; }catch(e){}
     $('#mtIbInfo').textContent=t;
   }catch(e){}
 }
@@ -889,6 +891,11 @@ $('#mtIb').onclick=async()=>{
   b.disabled=true; b.textContent='Trayendo de Inmobusqueda…';
   try{
     const token=await auth.currentUser.getIdToken();
+    // Visitas de la app de Visitas
+    try{ const rv=await fetch('/.netlify/functions/sync-visitas?mes='+mes,{method:'POST',headers:{Authorization:'Bearer '+token}});
+      let dv={}; try{ dv=await rv.json(); }catch(e){}
+      setTimeout(()=>toast(rv.ok&&dv.ok ? `Visitas: ${dv.total} en ${nombreMes(mes)}${dv.sinCruzar.length?` (${dv.sinCruzar.length} dirección${dv.sinCruzar.length>1?'es':''} sin cruzar)`:''}` : 'Visitas: '+(dv.error||('error '+rv.status))), 7000);
+    }catch(e){}
     const r=await fetch('/.netlify/functions/sync-inmobusqueda?mes='+mes,{method:'POST',headers:{Authorization:'Bearer '+token}});
     let d={}; try{ d=await r.json(); }catch(e){}
     // Zonaprop (desde Tokko): solo se puede para el mes en curso, o el anterior en los primeros días del mes.
@@ -900,7 +907,7 @@ $('#mtIb').onclick=async()=>{
     toast(`Inmobusqueda: ${d.total} consulta${d.total===1?'':'s'} en ${nombreMes(mes)}, vistas del mes en ${d.conVistas} de ${d.cruzados} avisos${d.sinCruzar.length?` (${d.sinCruzar.length} aviso${d.sinCruzar.length>1?'s':''} sin cruzar)`:''}`);
     await abrirMesTodos(mes);
   }catch(e){ toast('No se pudo conectar con Inmobusqueda'); }
-  finally{ b.disabled=false; b.textContent='🔄 Traer Inmobusqueda y Zonaprop'; }
+  finally{ b.disabled=false; b.textContent='🔄 Traer datos automáticos'; }
 };
 $('#mtCrear').onclick=async()=>{ const mes=$('#mtMes').value; const b=$('#mtCrear'); b.disabled=true;
   for(const it of MT){ if(!it.m){ try{ await crearBorrador(it,mes); }catch(e){} } }
