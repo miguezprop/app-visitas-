@@ -243,7 +243,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
         <h4>Exposición</h4>
         <div class="campos">
           <div><label>Vistas (a mano)</label><input name="vistas" type="number" min="0"><div class="ayuda">Se cargan solas desde Zonaprop e Inmobusqueda<span id="ayudaVistasIb"></span>. Completalo solo si ese mes no hay datos de los portales.</div></div>
-          <div><label>Fichas enviadas a clientes</label><input name="envios" type="number" min="0"><div class="ayuda">Emails + WhatsApp enviados desde Tokko.</div></div>
+          <div><label>Fichas enviadas a clientes</label><input name="envios" type="number" min="0"><div class="ayuda">Las de Tokko. Las fichas mandadas por WhatsApp desde el celular se suman solas<span id="ayudaEnviosWa"></span>.</div></div>
           <div><label>¿Tuvo pauta este mes?</label><select name="pauta"><option value="no">No</option><option value="si">Sí</option></select></div>
           <div><label>Inversión en pauta (ARS)</label><input name="inversionPauta" type="number" min="0"></div>
         </div>
@@ -470,7 +470,7 @@ function analizar(p, m, hist){
   if(pm2 && p.operacion!=='Alquiler') pts.push(`El precio publicado equivale a <b>${usd(pm2)}/m²</b>${difMerc!=null?`, un ${pct(Math.abs(difMerc))} ${difMerc>=0?'por encima':'por debajo'} del valor de referencia de la zona (${usd(ref)}/m²)`:''}.`);
   if(m.reservada) pts.push(`<b>La propiedad se reservó${m.fechaReserva?` el ${m.fechaReserva.split('-').reverse().join('/')}`:''}</b>${z(m.visitas)?', luego de una de las visitas del mes':''}.`);
   if(dias!=null && !m.reservada) pts.push(`Lleva <b>${dias} días publicada</b> (desde el ${fechaPubTxt(p)}).`);
-  if(z(m.envios)) pts.push(`Enviamos la ficha a <b>${m.envios} cliente${m.envios>1?'s':''}</b> de nuestra base (por email y WhatsApp).`);
+  { const env=z(m.envios)+z(m.enviosWa); if(env) pts.push(`Enviamos la ficha a <b>${env} cliente${env>1?'s':''}</b> interesados (por email y WhatsApp).`); }
   if(m.pauta==='si') pts.push(`Tuvo pauta paga durante el mes${n(m.inversionPauta)?` (inversión de $${fmt(m.inversionPauta)})`:''}.`);
   if(m.devoluciones && m.devoluciones.trim()) pts.push(`Lo que nos dijeron los interesados: ${esc(m.devoluciones.trim())}`);
 
@@ -493,7 +493,7 @@ function analizarTri(p, m, hist, completo){
   const meses=hist.filter(h=>h.mes>=desde && h.mes<=m.mes);
   const cons=h=>z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros)+z(h.cIb);
   const sum=f=>meses.reduce((s,h)=>s+f(h),0);
-  const t={ vistas:sum(h=>z(h.vistas)), consultas:sum(cons), visitas:sum(h=>z(h.visitas)), ofertas:sum(h=>z(h.ofertas)), envios:sum(h=>z(h.envios)), n:meses.length };
+  const t={ vistas:sum(h=>z(h.vistas)), consultas:sum(cons), visitas:sum(h=>z(h.visitas)), ofertas:sum(h=>z(h.ofertas)), envios:sum(h=>z(h.envios)+z(h.enviosWa)), n:meses.length };
   const c0=meses.length?cons(meses[0]):0, c1=meses.length?cons(meses[meses.length-1]):0;
   let rec, sug=null;
   if(m.reservada) rec='reservada';
@@ -720,11 +720,11 @@ $('#bBorrarProp').onclick=async()=>{
 /* ===== Cargar mes ===== */
 $('#bCargarMes').onclick=()=>abrirMes(null);
 function abrirMes(mes){
-  const f=$('#fMes'); f.reset(); $('#ayudaVistasIb').textContent='';
+  const f=$('#fMes'); f.reset(); $('#ayudaVistasIb').textContent=''; $('#ayudaEnviosWa').textContent='';
   const ex = mes ? HIST.find(h=>h.mes===mes) : null;
   f.mes.value = mes || hoyYM();
   f.precio.value = ex ? (ex.precio??'') : (ACTUAL.precio??'');
-  if(ex){ f.vistas.value = ex.vistasOtros ?? ''; $('#ayudaVistasIb').textContent = [ex.vistasZp!=null?`Zonaprop ${ex.vistasZp}`:'', ex.vistasIb!=null?`Inmobusqueda ${ex.vistasIb}`:''].filter(Boolean).map((x,i,a)=>i?x:' (este mes: '+x).join(', ')+((ex.vistasZp!=null||ex.vistasIb!=null)?')':''); ['envios','inversionPauta','cWeb','cWa','cTel','cOtros','cIb','visitas','ofertas','ofertaMax','devoluciones','fechaReserva'].forEach(k=>f[k].value=ex[k]??''); f.pauta.value=ex.pauta||'no'; f.reservada.value=ex.reservada?'si':'no'; }
+  if(ex){ $('#ayudaEnviosWa').textContent = ex.enviosWa!=null ? ` (este mes: ${ex.enviosWa})` : ''; f.vistas.value = ex.vistasOtros ?? ''; $('#ayudaVistasIb').textContent = [ex.vistasZp!=null?`Zonaprop ${ex.vistasZp}`:'', ex.vistasIb!=null?`Inmobusqueda ${ex.vistasIb}`:''].filter(Boolean).map((x,i,a)=>i?x:' (este mes: '+x).join(', ')+((ex.vistasZp!=null||ex.vistasIb!=null)?')':''); ['envios','inversionPauta','cWeb','cWa','cTel','cOtros','cIb','visitas','ofertas','ofertaMax','devoluciones','fechaReserva'].forEach(k=>f[k].value=ex[k]??''); f.pauta.value=ex.pauta||'no'; f.reservada.value=ex.reservada?'si':'no'; }
   $('#mTitulo').textContent = ex ? 'Editar '+nombreMes(mes) : 'Cargar actividad del mes';
   $('#mSub').textContent = ACTUAL.direccion;
   ir('vMes');
