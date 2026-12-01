@@ -40,7 +40,7 @@ async function sincronizar(mes) {
   const props = (await db.collection(COL).get()).docs.map(d => ({ id: d.id, ...d.data() }));
   const porProp = {}, sinCruzar = [];
   for (const v of Object.values(porDir)) {
-    const p = buscarPropiedad(props, { direccion: v.direccion, titulo: '', ib: '-' });
+    const p = buscarPropiedad(props, { direccion: v.direccion, titulo: '', texto: v.direccion, ib: '-' });
     if (!p) { sinCruzar.push(v); continue; }
     porProp[p.id] = (porProp[p.id] || 0) + v.cantidad;
   }

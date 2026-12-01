@@ -49,6 +49,7 @@ function datosDe(p) {
     moneda: precioObj.currency === 'ARS' ? 'ARS' : 'USD',
     precio: precioObj.price != null && !isNaN(+precioObj.price) ? +precioObj.price : null,
     m2: m2 > 0 ? m2 : null,
+    ambientes: +p.room_amount > 0 ? +p.room_amount : null, // 1 = monoambiente
     fechaPublicacion: (p.created_at || '').slice(0, 10) || null,
     link: `https://www.miguezpropiedades.com.ar/p/${p.id}`
   };
@@ -83,6 +84,7 @@ async function sincronizar(db, tokko) {
       res.fechas = (res.fechas || 0) + 1;
     }
     if (t.fechaPublicacion) cambios.fechaDeTokko = true;
+    if (t.ambientes != null && t.ambientes !== ex.ambientes) cambios.ambientes = t.ambientes;
     if (t.precio != null && t.precio !== ex.precio) {
       cambios.precio = t.precio; cambios.moneda = t.moneda; cambios.actualizado = ahora;
       res.precios.push(`${ex.direccion || t.direccion}: ${ex.precio ?? '–'} → ${t.precio}`);

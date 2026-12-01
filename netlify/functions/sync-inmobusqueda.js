@@ -189,17 +189,50 @@ function coincide(dirIb, dirProp) {
   return chico.every(x => grande.includes(x)) ? 1 : 0;
 }
 
+// Pistas en el texto (título del aviso, dirección cargada en Visitas, mensaje de WhatsApp) para
+// desempatar cuando en la misma dirección hay más de una propiedad: alquiler / venta, monoambiente / depto, etc.
+function pistas(texto) {
+  const t = String(texto || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const p = {};
+  if (/alquil|inquilin|garant|mensual|por mes/.test(t)) p.op = 'Alquiler';
+  else if (/venta|vend|compr|escritur|u\$s|usd|dolar/.test(t)) p.op = 'Venta';
+  if (/\bmono(ambiente)?s?\b/.test(t)) p.mono = true;
+  else if (/\b(depto|dpto|departamento)\b|dormitorio|\b[2-9] ?amb/.test(t)) p.mono = false;
+  const tipos = { casa: /\bcasa\b/, ph: /\bph\b/, local: /\blocal\b/, oficina: /\boficina\b/, terreno: /\b(terreno|lote)\b/, cochera: /\bcochera\b/, departamento: /\b(depto|dpto|departamento|mono(ambiente)?)\b/ };
+  for (const [k, re] of Object.entries(tipos)) if (re.test(t)) { p.tipo = k; break; }
+  return p;
+}
+
+function desempatar(cand, texto) {
+  const p = pistas(texto);
+  const filtros = [
+    p.op && (x => !x.operacion || x.operacion === p.op),
+    p.tipo && (x => !x.tipo || x.tipo.toLowerCase().includes(p.tipo)),
+    p.mono === true && (x => x.ambientes == null ? true : x.ambientes <= 1),
+    p.mono === false && (x => x.ambientes == null ? true : x.ambientes >= 2)
+  ].filter(Boolean);
+  for (const f of filtros) {
+    const r = cand.filter(f);
+    if (r.length) cand = r; // si una pista deja sin candidatos, se ignora
+    if (cand.length === 1) break;
+  }
+  return cand;
+}
+
 function buscarPropiedad(props, aviso) {
   const porCodigo = props.filter(p => p.codigoIb === aviso.ib);
   if (porCodigo.length === 1) return porCodigo[0];
-  const op = /alquiler/i.test(aviso.titulo) ? 'Alquiler' : /venta/i.test(aviso.titulo) ? 'Venta' : null;
+  const texto = [aviso.titulo, aviso.texto, aviso.direccion].filter(Boolean).join(' ');
   let cand = props.map(p => ({ p, pts: coincide(aviso.direccion, p.direccion) })).filter(x => x.pts > 0);
+  // El título del aviso (Inmobusqueda) dice si es venta o alquiler: ahí es obligatorio que coincida.
+  const op = /alquiler/i.test(aviso.titulo || '') ? 'Alquiler' : /venta/i.test(aviso.titulo || '') ? 'Venta' : null;
   if (op) cand = cand.filter(x => !x.p.operacion || x.p.operacion === op);
   if (!cand.length) return null;
   const max = Math.max(...cand.map(x => x.pts));
-  cand = cand.filter(x => x.pts === max);
-  if (cand.length > 1) cand = cand.filter(x => !x.p.bajaTokko);
-  return cand.length === 1 ? cand[0].p : null;
+  let lista = cand.filter(x => x.pts === max).map(x => x.p);
+  if (lista.length > 1) lista = desempatar(lista, texto);
+  if (lista.length > 1) { const activas = lista.filter(x => !x.bajaTokko); if (activas.length) lista = activas; }
+  return lista.length === 1 ? lista[0] : null;
 }
 
 function hoyAR() { return new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10); }
