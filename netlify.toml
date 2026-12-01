@@ -41,3 +41,7 @@
 # Día 1 de cada mes, 9:11 hora Argentina: visitas del mes anterior (app de Visitas) a los informes
 [functions."visitas-mensual"]
   schedule = "11 12 1 * *"
+
+# Día 1 de cada mes, 9:29 hora Argentina: consultas y fichas enviadas de Tokko (mes anterior)
+[functions."tokko-consultas-mensual"]
+  schedule = "29 12 1 * *"
