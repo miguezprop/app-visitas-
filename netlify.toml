@@ -29,3 +29,7 @@
   from = "/visitas-resumen"
   to = "/.netlify/functions/visitas-resumen"
   status = 200
+
+# Día 1 de cada mes, 9:17 hora Argentina: consultas de Inmobusqueda del mes anterior
+[functions."inmobusqueda-mensual"]
+  schedule = "17 12 1 * *"
