@@ -173,9 +173,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
         <h2 style="margin:0">Informes del mes</h2>
         <select id="mtMes" style="width:auto"></select>
         <div style="flex:1"></div>
+        <button class="btn sec chico" id="mtIb">🏠 Traer consultas de Inmobusqueda</button>
         <button class="btn sec chico" id="mtCrear">Crear borradores que faltan</button>
       </div>
       <div class="muted chico" style="margin-top:6px">Acá ves los informes del mes de todas las propiedades. Completá lo que figura como faltante, revisá cada informe y mandalo.</div>
+      <div id="mtIbInfo" class="muted chico" style="margin-top:6px"></div>
       <div id="mtResumen" class="fila" style="margin-top:12px"></div>
       <div id="mtTabla" style="margin-top:10px"></div>
     </div>
@@ -248,6 +250,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
         <h4>Consultas recibidas</h4>
         <div class="campos">
           <div><label>Web / portales</label><input name="cWeb" type="number" min="0"></div>
+          <div><label>Inmobusqueda</label><input name="cIb" type="number" min="0"><div class="ayuda">Se carga solo el día 1 de cada mes.</div></div>
           <div><label>WhatsApp</label><input name="cWa" type="number" min="0"></div>
           <div><label>Teléfono</label><input name="cTel" type="number" min="0"></div>
           <div><label>Otros (redes, cartel, oficina)</label><input name="cOtros" type="number" min="0"></div>
@@ -403,7 +406,7 @@ const RECOS = {
 function analizar(p, m, hist){
   CUR = p.moneda==='ARS' ? 'ARS' : 'USD';
   const esAlq = p.operacion==='Alquiler';
-  const consultas = z(m.cWeb)+z(m.cWa)+z(m.cTel)+z(m.cOtros);
+  const consultas = z(m.cWeb)+z(m.cWa)+z(m.cTel)+z(m.cOtros)+z(m.cIb);
   const vistas = n(m.vistas);
   const precio = n(m.precio) ?? n(p.precio);
   const hasta = new Date(Math.min(finDeMes(m.mes), new Date()));
@@ -415,7 +418,7 @@ function analizar(p, m, hist){
   const difMerc = (pm2 && ref) ? (pm2/ref - 1)*100 : null;
   const hasta_ = hist.filter(h=>h.mes<=m.mes);
   const prev = hist.filter(h=>h.mes<m.mes).slice(-1)[0] || null;
-  const consultasDe = h => z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros);
+  const consultasDe = h => z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros)+z(h.cIb);
   const tot = {
     vistas: hasta_.reduce((s,h)=>s+z(h.vistas),0),
     consultas: hasta_.reduce((s,h)=>s+consultasDe(h),0),
@@ -453,7 +456,7 @@ function analizar(p, m, hist){
   const pts=[];
   const mesTxt = nombreMes(m.mes);
   if(vistas!=null) pts.push(`En ${mesTxt} el aviso tuvo <b>${fmt(vistas)} vistas</b>${varV!=null?` (${varV>=0?'+':''}${pct(varV)} vs. el mes anterior)`:''}. Desde que se publicó acumula ${fmt(tot.vistas)}.`);
-  const desg=[]; if(z(m.cWeb)) desg.push(`${m.cWeb} por web/portales`); if(z(m.cWa)) desg.push(`${m.cWa} por WhatsApp`); if(z(m.cTel)) desg.push(`${m.cTel} telefónicas`); if(z(m.cOtros)) desg.push(`${m.cOtros} ${m.pauta==='si'?'por el formulario de la pauta en Meta':'por otros medios'}`);
+  const desg=[]; if(z(m.cWeb)) desg.push(`${m.cWeb} por web/portales`); if(z(m.cIb)) desg.push(`${m.cIb} por Inmobusqueda`); if(z(m.cWa)) desg.push(`${m.cWa} por WhatsApp`); if(z(m.cTel)) desg.push(`${m.cTel} telefónicas`); if(z(m.cOtros)) desg.push(`${m.cOtros} ${m.pauta==='si'?'por el formulario de la pauta en Meta':'por otros medios'}`);
   pts.push(consultas ? `Recibimos <b>${consultas} consulta${consultas>1?'s':''}</b> (${desg.join(', ')})${varC!=null?`, ${varC>=0?'un '+pct(varC)+' más':'un '+pct(-varC)+' menos'} que el mes anterior`:''}.` : `Este mes <b>no recibimos consultas</b>.`);
   if(tasaC!=null && vistas) pts.push(`De cada 100 personas que vieron el aviso, ${(Math.round(tasaC*10)/10).toLocaleString('es-AR')} consultaron${tasaC<UMBRAL.minTasaConsulta?' — es bajo: la ven, pero no la eligen para consultar':''}.`);
   pts.push(z(m.visitas) ? `Se hicieron <b>${m.visitas} visita${m.visitas>1?'s':''}</b> a la propiedad (${fmt(tot.visitas)} en total).` : `No se concretaron visitas este mes${tot.visitas?` (${fmt(tot.visitas)} en total desde la publicación)`:''}.`);
@@ -483,7 +486,7 @@ function analizarTri(p, m, hist, completo){
   const a=analizar(p,m,hist);
   const desde=completo ? (mesPub(p,hist)||mesMenos(m.mes,2)) : mesMenos(m.mes,2);
   const meses=hist.filter(h=>h.mes>=desde && h.mes<=m.mes);
-  const cons=h=>z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros);
+  const cons=h=>z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros)+z(h.cIb);
   const sum=f=>meses.reduce((s,h)=>s+f(h),0);
   const t={ vistas:sum(h=>z(h.vistas)), consultas:sum(cons), visitas:sum(h=>z(h.visitas)), ofertas:sum(h=>z(h.ofertas)), envios:sum(h=>z(h.envios)), n:meses.length };
   const c0=meses.length?cons(meses[0]):0, c1=meses.length?cons(meses[meses.length-1]):0;
@@ -716,7 +719,7 @@ function abrirMes(mes){
   const ex = mes ? HIST.find(h=>h.mes===mes) : null;
   f.mes.value = mes || hoyYM();
   f.precio.value = ex ? (ex.precio??'') : (ACTUAL.precio??'');
-  if(ex){ ['vistas','envios','inversionPauta','cWeb','cWa','cTel','cOtros','visitas','ofertas','ofertaMax','devoluciones','fechaReserva'].forEach(k=>f[k].value=ex[k]??''); f.pauta.value=ex.pauta||'no'; f.reservada.value=ex.reservada?'si':'no'; }
+  if(ex){ ['vistas','envios','inversionPauta','cWeb','cWa','cTel','cOtros','cIb','visitas','ofertas','ofertaMax','devoluciones','fechaReserva'].forEach(k=>f[k].value=ex[k]??''); f.pauta.value=ex.pauta||'no'; f.reservada.value=ex.reservada?'si':'no'; }
   $('#mTitulo').textContent = ex ? 'Editar '+nombreMes(mes) : 'Cargar actividad del mes';
   $('#mSub').textContent = ACTUAL.direccion;
   ir('vMes');
@@ -727,7 +730,7 @@ $('#fMes').onsubmit=async e=>{
   const ex = HIST.find(h=>h.mes===mes) || {};
   const o={...ex, mes, pauta:f.pauta.value, devoluciones:f.devoluciones.value.trim(), reservada:f.reservada.value==='si', fechaReserva:f.fechaReserva.value||null};
   delete o.id;
-  ['precio','vistas','envios','inversionPauta','cWeb','cWa','cTel','cOtros','visitas','ofertas','ofertaMax'].forEach(k=>o[k]=n(f[k].value));
+  ['precio','vistas','envios','inversionPauta','cWeb','cWa','cTel','cOtros','cIb','visitas','ofertas','ofertaMax'].forEach(k=>o[k]=n(f[k].value));
   const histTmp = HIST.filter(h=>h.mes!==mes).concat([o]).sort((a,b)=>a.mes.localeCompare(b.mes));
   const a = analizar(ACTUAL,o,histTmp);
   o.rec=a.rec; o.precioSug=a.sug; o.texto=textoReco(a.rec,a,ACTUAL,o); o.textoEditado=false;
@@ -828,7 +831,7 @@ async function abrirMesTodos(mes){
     }
   }
   try{ const e=await datos.estado(); if(e && e.mes===mes && e.generado && !e.revisado){ await datos.guardarEstado({...e, revisado:new Date().toISOString()}); } }catch(e){}
-  pintarMesTodos(mes);
+  pintarMesTodos(mes); pintarIbInfo(mes);
 }
 function faltantes(it){
   const f=[]; const m=it.m; if(!m) return ['sin datos'];
@@ -865,6 +868,29 @@ async function crearBorrador(it,mes){
   const a=analizar(it.p,o,histTmp); o.rec=a.rec; o.precioSug=a.sug; o.texto=textoReco(a.rec,a,it.p,o); o.textoEditado=false;
   await datos.guardarMes(it.p.id,mes,o); it.hist=histTmp; it.m=o;
 }
+/* ===== Consultas de Inmobusqueda (función de Netlify sync-inmobusqueda) =====
+   Se hacen solas el día 1 de cada mes (mes anterior); el botón sirve para traerlas en cualquier momento. */
+async function pintarIbInfo(mes){
+  try{ const d=await FS.collection(CFG).doc('inmobusqueda').get(); const s=d.exists?d.data():null;
+    if(!s || !s['mes_'+mes]){ $('#mtIbInfo').textContent='Inmobusqueda: todavía no se trajeron las consultas de este mes.'; return; }
+    let t=`Inmobusqueda: consultas traídas el ${fechaHora(s['mes_'+mes])}.`;
+    if(s.mes===mes){ t+=` ${s.total} consulta${s.total===1?'':'s'} en el mes.`; if(s.sinCruzar && s.sinCruzar.length) t+=` Sin cruzar con ninguna propiedad: ${s.sinCruzar.map(x=>`${x.direccion||'IB-'+x.ib} (${x.cantidad})`).join(', ')}.`; }
+    $('#mtIbInfo').textContent=t;
+  }catch(e){}
+}
+$('#mtIb').onclick=async()=>{
+  const mes=$('#mtMes').value, b=$('#mtIb'); if(!auth.currentUser) return;
+  b.disabled=true; b.textContent='Trayendo de Inmobusqueda…';
+  try{
+    const token=await auth.currentUser.getIdToken();
+    const r=await fetch('/.netlify/functions/sync-inmobusqueda?mes='+mes,{method:'POST',headers:{Authorization:'Bearer '+token}});
+    let d={}; try{ d=await r.json(); }catch(e){}
+    if(!r.ok || !d.ok){ toast('Inmobusqueda: '+(d.error||('error '+r.status))); return; }
+    toast(`Inmobusqueda: ${d.total} consulta${d.total===1?'':'s'} en ${nombreMes(mes)}${d.sinCruzar.length?` (${d.sinCruzar.length} aviso${d.sinCruzar.length>1?'s':''} sin cruzar)`:''}`);
+    await abrirMesTodos(mes);
+  }catch(e){ toast('No se pudo conectar con Inmobusqueda'); }
+  finally{ b.disabled=false; b.textContent='🏠 Traer consultas de Inmobusqueda'; }
+};
 $('#mtCrear').onclick=async()=>{ const mes=$('#mtMes').value; const b=$('#mtCrear'); b.disabled=true;
   for(const it of MT){ if(!it.m){ try{ await crearBorrador(it,mes); }catch(e){} } }
   b.disabled=false; pintarMesTodos(mes); toast('Borradores creados'); };
@@ -913,7 +939,7 @@ function grafico(hist, hastaMes){
   const datosG = hist.filter(h=>h.mes<=hastaMes).slice(-6);
   if(datosG.length<2) return '';
   const W=704, H=170, padL=28, padB=34, padT=12, iw=W-padL-8, ih=H-padB-padT;
-  const val = h=>({c: z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros), v: z(h.visitas)});
+  const val = h=>({c: z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros)+z(h.cIb), v: z(h.visitas)});
   const max = Math.max(4, ...datosG.map(h=>Math.max(val(h).c,val(h).v)));
   const paso = Math.ceil(max/4); const top = paso*4;
   const gw = iw/datosG.length, bw = Math.min(26, gw/4);
@@ -964,7 +990,7 @@ function renderInforme(){
       <div class="kpi2"><div class="l">Visitas (${lbl})</div><div class="v">${a.t.visitas}</div><div class="t">${C?(a.t.visitas/Math.max(1,a.t.n)).toLocaleString('es-AR',{maximumFractionDigits:1})+' por mes':a.tot.visitas+' desde la publicación'}</div></div>
       <div class="kpi2"><div class="l">Ofertas (${lbl})</div><div class="v">${a.t.ofertas}</div><div class="t">${C?'':a.tot.ofertas+' desde la publicación'}</div></div>
     </div>
-    <div class="inf-sec"><h5>Mes a mes</h5><table><thead><tr><th>Mes</th><th class="n">Precio</th><th>Pauta</th><th class="n">Vistas</th><th class="n">Consultas</th><th class="n">Visitas</th><th class="n">Ofertas</th></tr></thead><tbody>${a.meses.map(h=>`<tr><td>${nombreMes(h.mes)}</td><td class="n">${n(h.precio)?usd(n(h.precio)):'–'}</td><td>${h.pauta==='si'?'Sí':'No'}</td><td class="n">${fmt(n(h.vistas))}</td><td class="n">${z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros)}</td><td class="n">${z(h.visitas)}</td><td class="n">${z(h.ofertas)}</td></tr>`).join('')}</tbody></table></div>` : `
+    <div class="inf-sec"><h5>Mes a mes</h5><table><thead><tr><th>Mes</th><th class="n">Precio</th><th>Pauta</th><th class="n">Vistas</th><th class="n">Consultas</th><th class="n">Visitas</th><th class="n">Ofertas</th></tr></thead><tbody>${a.meses.map(h=>`<tr><td>${nombreMes(h.mes)}</td><td class="n">${n(h.precio)?usd(n(h.precio)):'–'}</td><td>${h.pauta==='si'?'Sí':'No'}</td><td class="n">${fmt(n(h.vistas))}</td><td class="n">${z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros)+z(h.cIb)}</td><td class="n">${z(h.visitas)}</td><td class="n">${z(h.ofertas)}</td></tr>`).join('')}</tbody></table></div>` : `
     <div class="kpis4">
       <div class="kpi2"><div class="l">Vistas del aviso</div><div class="v">${fmt(a.vistas)}</div><div class="t">${fmt(a.tot.vistas)} en total</div>${flecha(a.varV)}</div>
       <div class="kpi2"><div class="l">Consultas</div><div class="v">${a.consultas}</div><div class="t">${a.tot.consultas} en total</div>${flecha(a.varC)}</div>
