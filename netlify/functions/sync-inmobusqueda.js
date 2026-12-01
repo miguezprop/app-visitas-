@@ -337,4 +337,4 @@ exports.handler = async (event) => {
   }
 };
 
-exports._interno = { sincronizar, mesAnterior, leerPagina, leerListado, coincide, vistasDelMes };
+exports._interno = { sincronizar, mesAnterior, leerPagina, leerListado, coincide, buscarPropiedad, vistasDelMes };
