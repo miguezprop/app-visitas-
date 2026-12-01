@@ -242,7 +242,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
         </div>
         <h4>Exposición</h4>
         <div class="campos">
-          <div><label>Vistas en otros portales</label><input name="vistas" type="number" min="0"><div class="ayuda">Sumá las de Argenprop y ML. Las de Zonaprop e Inmobusqueda se suman solas<span id="ayudaVistasIb"></span>.</div></div>
+          <div><label>Vistas (a mano)</label><input name="vistas" type="number" min="0"><div class="ayuda">Se cargan solas desde Zonaprop e Inmobusqueda<span id="ayudaVistasIb"></span>. Completalo solo si ese mes no hay datos de los portales.</div></div>
           <div><label>Fichas enviadas a clientes</label><input name="envios" type="number" min="0"><div class="ayuda">Emails + WhatsApp enviados desde Tokko.</div></div>
           <div><label>¿Tuvo pauta este mes?</label><select name="pauta"><option value="no">No</option><option value="si">Sí</option></select></div>
           <div><label>Inversión en pauta (ARS)</label><input name="inversionPauta" type="number" min="0"></div>
@@ -335,8 +335,9 @@ function conTiempo(p, ms=15000){ return Promise.race([p, new Promise((_,r)=>setT
 const refProp = id => FS.collection(COL).doc(id);
 const refMeses = id => refProp(id).collection('meses');
 
-// Vistas: "vistas" guardado = las cargadas a mano (otros portales); las de Inmobusqueda (vistasIb) y Zonaprop (vistasZp) se suman solas.
-function sumaVistas(h){ return (h.vistasIb==null && h.vistasZp==null) ? h.vistasOtros : z(h.vistasOtros)+z(h.vistasIb)+z(h.vistasZp); }
+// Vistas: salen solas de los portales (Zonaprop vía Tokko + Inmobusqueda). Lo cargado a mano ("vistas" guardado)
+// se usa solo en los meses en que no hay datos de los portales.
+function sumaVistas(h){ return (h.vistasIb==null && h.vistasZp==null) ? h.vistasOtros : z(h.vistasIb)+z(h.vistasZp); }
 function conVistasIb(h){ h.vistasOtros = h.vistas ?? null; h.vistas = sumaVistas(h); return h; }
 const datos = {
   async props(){
