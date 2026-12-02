@@ -46,6 +46,32 @@ async function todas(ruta, params) {
   return out;
 }
 
+
+// Nombres cortos de campaña como "Mono 54 ok" o "Duplex 132 nuevo": tipo + primer número de la dirección.
+const TIPOS = [['mono', /mono/i], ['duplex', /d[uú]plex/i], ['depto', /depto|departamento|dpto/i], ['casa', /casa/i], ['ph', /\bph\b/i], ['local', /local/i], ['lote', /lote|terreno/i], ['cochera', /cochera/i], ['oficina', /oficina/i]];
+function porNombreCorto(nombres, props) {
+  const out = new Set();
+  for (const n of nombres) {
+    for (const m of String(n || '').matchAll(/\b(mono(?:ambiente)?|d[uú]plex|depto|departamento|dpto|casa|ph|local|lote|terreno|cochera|oficina)\s+(\d{1,3})\b/gi)) {
+      const tipo = (TIPOS.find(([, r]) => r.test(m[1])) || [])[0];
+      const num = m[2];
+      let c = props.filter(p => !p.bajaTokko && (String(p.direccion || '').replace(/^\D+/, '').match(/^\d+/) || [])[0] === num);
+      if (c.length > 1) {
+        const t = c.filter(p => {
+          const txt = `${p.direccion || ''} ${p.tipo || ''}`.toLowerCase();
+          if (tipo === 'mono') return /mono/.test(txt) || +p.ambientes === 1;
+          if (tipo === 'duplex') return /duplex|casa|\bph\b/.test(txt.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+          if (tipo === 'depto') return /depart|depto/.test(txt) && !/mono/.test(txt);
+          return tipo && new RegExp(tipo.slice(0, 4), 'i').test(txt.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+        });
+        if (t.length) c = t;
+      }
+      if (c.length === 1) out.add(c[0].id);
+    }
+  }
+  return [...out];
+}
+
 const LEADS = ['lead', 'onsite_conversion.lead_grouped', 'leadgen_grouped'];
 
 async function sincronizar(mes) {
@@ -83,7 +109,8 @@ async function sincronizar(mes) {
   for (const f of conGasto) {
     const texto = [f.ad_name, f.adset_name, f.campaign_name, textos[f.ad_id] || ''].join(' | ');
     let ids = propiedadesEnTexto(texto, props);
-    if (!ids.length) { sinCruzar.push(`${f.ad_name} ($${Math.round(+f.spend)})`); continue; }
+    if (!ids.length) ids = porNombreCorto([f.ad_name, f.adset_name, f.campaign_name], props);
+    if (!ids.length) { sinCruzar.push(`${f.campaign_name} › ${f.ad_name} ($${Math.round(+f.spend)})`); continue; }
     const leads = (f.actions || []).filter(x => LEADS.includes(x.action_type)).reduce((s, x) => Math.max(s, +x.value || 0), 0);
     for (const id of ids) {
       porProp[id] = porProp[id] || { gasto: 0, leads: 0, anuncios: [] };
