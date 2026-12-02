@@ -913,6 +913,11 @@ $('#mtIb').onclick=async()=>{
       let dz={}; try{ dz=await rz.json(); }catch(e){}
       setTimeout(()=>toast(rz.ok&&dz.ok ? `Zonaprop: vistas de ${dz.conVistas} avisos` : 'Zonaprop: '+(dz.error||('error '+rz.status))), 3500);
     }catch(e){ setTimeout(()=>toast('No se pudo conectar con Tokko para Zonaprop'),3500); }
+    // Pauta de Meta Ads (inversión por propiedad)
+    try{ const rp=await fetch('/.netlify/functions/sync-pauta?mes='+mes,{method:'POST',headers:{Authorization:'Bearer '+await auth.currentUser.getIdToken()}});
+      let dp={}; try{ dp=await rp.json(); }catch(e){}
+      setTimeout(()=>toast(rp.ok&&dp.ok ? `Pauta: $${fmt(dp.invertido)} en ${Object.keys(dp.propiedades).length} propiedad${Object.keys(dp.propiedades).length===1?'':'es'}${dp.sinCruzar.length?` (${dp.sinCruzar.length} anuncio${dp.sinCruzar.length>1?'s':''} sin cruzar)`:''}` : 'Pauta: '+(dp.error||('error '+rp.status))), 17500);
+    }catch(e){}
     if(!r.ok || !d.ok){ toast('Inmobusqueda: '+(d.error||('error '+r.status))); await abrirMesTodos(mes); return; }
     toast(`Inmobusqueda: ${d.total} consulta${d.total===1?'':'s'} en ${nombreMes(mes)}, vistas del mes en ${d.conVistas} de ${d.cruzados} avisos${d.sinCruzar.length?` (${d.sinCruzar.length} aviso${d.sinCruzar.length>1?'s':''} sin cruzar)`:''}`);
     await abrirMesTodos(mes);

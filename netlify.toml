@@ -49,3 +49,7 @@
 # Día 1 de cada mes, 9:05 hora Argentina: consultas de WhatsApp del mes anterior (webhook de Meta)
 [functions."whatsapp-mensual"]
   schedule = "5 12 1 * *"
+
+# Día 1 de cada mes, 9:35 hora Argentina: inversión en pauta de Meta Ads del mes anterior
+[functions."pauta-mensual"]
+  schedule = "35 12 1 * *"
