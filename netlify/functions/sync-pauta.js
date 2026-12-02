@@ -16,7 +16,8 @@ if (!admin.apps.length) {
 
 const COL = 'informes_propiedades';
 const CFG = 'informes_config';
-const CUENTA = 'act_1089373072175019';
+// Cuentas publicitarias: la de Migmarch (531872936543490, de donde salen las campañas) y la de Miguez Propiedades.
+const CUENTAS = (process.env.META_ADS_CUENTAS || '531872936543490,1089373072175019').split(',').map(x => 'act_' + x.trim().replace(/^act_/, '')).filter(x => x.length > 4);
 const API = 'https://graph.facebook.com/v21.0/';
 
 function mesAnterior() {
@@ -53,10 +54,17 @@ async function sincronizar(mes) {
   const desde = `${mes}-01`;
   const hasta = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
 
-  const filas = await todas(`${CUENTA}/insights`, {
-    level: 'ad', time_range: { since: desde, until: hasta },
-    fields: 'ad_id,ad_name,adset_name,campaign_name,spend,actions', limit: '500'
-  });
+  let filas = [];
+  const errores = [];
+  for (const cuenta of CUENTAS) {
+    try {
+      filas = filas.concat(await todas(`${cuenta}/insights`, {
+        level: 'ad', time_range: { since: desde, until: hasta },
+        fields: 'ad_id,ad_name,adset_name,campaign_name,spend,actions', limit: '500'
+      }));
+    } catch (e) { errores.push(`${cuenta.slice(4)}: ${e.message}`); }
+  }
+  if (errores.length === CUENTAS.length) throw new Error(errores.join(' / '));
   const conGasto = filas.filter(f => +f.spend > 0);
 
   // Texto de cada anuncio (links, título, cuerpo) para encontrar la propiedad.
@@ -106,7 +114,7 @@ async function sincronizar(mes) {
     mes, ultimaSync: new Date().toISOString(), anuncios: conGasto.length,
     invertido: Math.round(conGasto.reduce((s, f) => s + +f.spend, 0)),
     propiedades: Object.fromEntries(Object.entries(porProp).map(([id, x]) => [id + ' ' + ((props.find(p => p.id === id) || {}).direccion || ''), { inversion: Math.round(x.gasto), leads: Math.round(x.leads) }])),
-    sinCruzar: sinCruzar.slice(0, 40), actualizadas
+    sinCruzar: sinCruzar.slice(0, 40), errores, actualizadas
   };
   await db.collection(CFG).doc('pauta').set({ ...res, ['mes_' + mes]: res.ultimaSync }, { merge: true });
   return res;
