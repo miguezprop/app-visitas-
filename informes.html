@@ -538,7 +538,7 @@ function mesMenos(ym,k){ const [y,m]=ym.split('-').map(Number); const d=new Date
 function tocaTrimestral(p, mes){ if(!p.fechaPublicacion) return false; const d=mesesEntre(p.fechaPublicacion.slice(0,7), mes); return d>=2 && (d+1)%3===0; }
 let VISTA_TIPO='mensual';
 let K={rec:'rec',sug:'precioSug',tx:'texto',ed:'textoEditado'};
-function setTipo(t){ VISTA_TIPO=t; K = t==='trimestral' ? {rec:'recT',sug:'precioSugT',tx:'textoT',ed:'textoEditadoT'} : t==='completo' ? {rec:'recC',sug:'precioSugC',tx:'textoC',ed:'textoEditadoC'} : {rec:'rec',sug:'precioSug',tx:'texto',ed:'textoEditado'}; }
+function setTipo(t){ VISTA_TIPO=t; K = t==='trimestral' ? {rec:'recT',sug:'precioSugT',tx:'textoT',ed:'textoEditadoT',rm:'recManualT'} : t==='completo' ? {rec:'recC',sug:'precioSugC',tx:'textoC',ed:'textoEditadoC',rm:'recManualC'} : {rec:'rec',sug:'precioSug',tx:'texto',ed:'textoEditado',rm:'recManual'}; }
 function mesPub(p, hist){ if(p.fechaPublicacion) return p.fechaPublicacion.slice(0,7); return hist.length? hist[0].mes : null; }
 function rangoMeses(ms){ if(!ms.length) return ''; const f=x=>MESES[+x.mes.slice(5)-1]; return ms.length===1? f(ms[0]) : f(ms[0])+' a '+f(ms[ms.length-1]); }
 function analizarTri(p, m, hist, completo){
@@ -549,13 +549,10 @@ function analizarTri(p, m, hist, completo){
   const sum=f=>meses.reduce((s,h)=>s+f(h),0);
   const t={ vistas:sum(h=>z(h.vistas)), consultas:sum(cons), visitas:sum(h=>z(h.visitas)), ofertas:sum(h=>z(h.ofertas)), envios:sum(h=>z(h.envios)+z(h.enviosWa)), n:meses.length };
   const c0=meses.length?cons(meses[0]):0, c1=meses.length?cons(meses[meses.length-1]):0;
-  let rec, sug=null;
-  if(m.reservada) rec='reservada';
-  else if(t.ofertas>0) rec='negociar';
-  else if(p.operacion==='Alquiler') rec=a.rec;
-  else if(t.visitas>=TRI.visitasFuertes && c1>=c0) rec='mantener-alerta';
-  else { rec='bajar'; sug=(a.difMerc!=null && a.difMerc>0)? redondear(a.ref*n(p.m2)*1.03) : precioAjustado(a.precio,p); if(sug>=a.precio) sug=precioAjustado(a.precio,p); }
-  if(rec===a.rec && a.sug && !sug) sug=a.sug;
+  // La decisión es la misma en el informe mensual, el trimestral y el completo: sale del análisis con toda la historia.
+  let rec=a.rec, sug=a.sug;
+  if(m.reservada){ rec='reservada'; sug=null; }
+  else if(t.ofertas>0 && rec!=='negociar'){ rec='negociar'; sug=null; }
   t.inversion=sum(h=>h.pauta==='si'?z(h.inversionPauta):0); t.mesesPauta=meses.filter(h=>h.pauta==='si').length;
   const ptsT=[];
   ptsT.push(`${completo?`Desde la publicación (${rangoMeses(meses)})`:`En los últimos ${t.n===3?'tres meses':t.n+' meses'} (${meses.map(h=>MESES[+h.mes.slice(5)-1]).join(', ')})`} el aviso sumó ${meses.every(h=>n(h.vistas)!=null)?`<b>${fmt(t.vistas)} vistas</b>, `:''}<b>${t.consultas} consultas</b> y <b>${t.visitas} visita${t.visitas===1?'':'s'}</b>${t.ofertas?`, con <b>${t.ofertas} oferta${t.ofertas>1?'s':''}</b>`:', sin ofertas'}.`);
@@ -579,7 +576,7 @@ function analizarTri(p, m, hist, completo){
 function textoRecoTri(rec, A, p, m){
   const t=A.t; const sug=A.sug?usd(A.sug):null;
   if(A.completo && p.operacion!=='Alquiler'){
-    if(rec==='bajar') return `Desde que publicamos, la propiedad generó ${t.consultas} consultas y ${t.visitas} visita${t.visitas===1?'':'s'}${t.mesesPauta?`, con ${t.mesesPauta} mes${t.mesesPauta>1?'es':''} de pauta en redes`:''}, pero todavía no llegó ninguna oferta. El interés existe, lo que falta es que el precio acompañe${A.meses.some((h,i)=>i&&n(h.precio)&&n(A.meses[i-1].precio)&&n(h.precio)<n(A.meses[i-1].precio))?': cuando bajamos el valor, las visitas aumentaron':''}. Nuestra recomendación es ajustar el precio${sug?` a ${sug}`:' levemente'} y acompañarlo con una nueva campaña, para convertir ese interés en una oferta concreta.`;
+    if(rec==='bajar') return `Desde que publicamos, la propiedad generó ${t.consultas} consultas y ${t.visitas} visita${t.visitas===1?'':'s'}${t.mesesPauta?`, con ${t.mesesPauta} mes${t.mesesPauta>1?'es':''} de pauta en redes`:''}, pero todavía no llegó ninguna oferta. El interés existe, lo que falta es que el precio acompañe. Nuestra recomendación es ajustar el precio${sug?` a ${sug}`:' levemente'} y acompañarlo con una nueva campaña, para convertir ese interés en una oferta concreta.`;
     if(rec==='mantener-alerta') return `Desde que publicamos, la propiedad tuvo buena respuesta: ${t.consultas} consultas y ${t.visitas} visitas. Todavía no llegó una oferta, por lo que recomendamos sostener el precio un mes más y, si no aparece una propuesta, revisar el valor.`;
   }
   if(p.operacion!=='Alquiler'){
@@ -902,8 +899,11 @@ async function abrirMesTodos(mes){
     if(!m && p.bajaTokko && p.bajaTokko.slice(0,7) < mes) continue; // ya no estaba publicada ese mes
     MT.push({p, hist, m}); }
   for(const it of MT){
-    if(it.m && !it.m.rec){
-      const a=analizar(it.p,it.m,it.hist); it.m.rec=a.rec; it.m.precioSug=a.sug; if(!(it.m.textoEditado && it.m.texto)){ it.m.texto=textoReco(a.rec,a,it.p,it.m); it.m.textoEditado=false; }
+    if(!it.m) continue;
+    const a0=analizar(it.p,it.m,it.hist);
+    const desact = !it.m.textoEditado && !it.m.recManual && (it.m.rec!==a0.rec || (it.m.precioSug??null)!==(a0.sug??null));
+    if(!it.m.rec || desact){
+      const a=a0; it.m.rec=a.rec; it.m.precioSug=a.sug; if(!(it.m.textoEditado && it.m.texto)){ it.m.texto=textoReco(a.rec,a,it.p,it.m); it.m.textoEditado=false; }
       const {id:_x, ...mm}=it.m;
       try{ await datos.guardarMes(it.p.id,mes,mm); }catch(e){}
       const ult=it.hist[it.hist.length-1];
@@ -1010,6 +1010,9 @@ function verInforme(mes, tipo){
   setTipo(tipo||'mensual');
   MES_ACTUAL = HIST.find(h=>h.mes===mes);
   const a = anaActual();
+  // Si nadie la tocó a mano, la recomendación y el texto se recalculan siempre con los datos actuales
+  // (así el mensual, el trimestral y el completo coinciden y se actualizan cuando entran datos nuevos).
+  if(!MES_ACTUAL[K.ed] && !MES_ACTUAL[K.rm]){ MES_ACTUAL[K.rec]=a.rec; MES_ACTUAL[K.sug]=a.sug; MES_ACTUAL[K.tx]=textoActual(a.rec,a); }
   if(!MES_ACTUAL[K.rec]){ MES_ACTUAL[K.rec]=a.rec; MES_ACTUAL[K.sug]=a.sug; }
   if(!MES_ACTUAL[K.tx]) MES_ACTUAL[K.tx]=textoActual(MES_ACTUAL[K.rec],a);
   $('#eTipo').value = VISTA_TIPO;
@@ -1022,13 +1025,13 @@ function verInforme(mes, tipo){
 function cambioEditor(campo){
   if(campo==='tipo'){ const v=VOLVER_A; verInforme(MES_ACTUAL.mes, $('#eTipo').value); VOLVER_A=v; return; }
   if(campo==='rec'){
-    MES_ACTUAL[K.rec]=$('#eRec').value;
+    MES_ACTUAL[K.rec]=$('#eRec').value; MES_ACTUAL[K.rm]=true;
     const a=anaActual();
     if(MES_ACTUAL[K.rec]==='bajar' && !MES_ACTUAL[K.sug]){ MES_ACTUAL[K.sug] = a.sug || precioAjustado(a.precio,ACTUAL); $('#ePrecioSug').value=MES_ACTUAL[K.sug]; }
     if(!MES_ACTUAL[K.ed]){ MES_ACTUAL[K.tx]=textoActual(MES_ACTUAL[K.rec],{...a,sug:MES_ACTUAL[K.sug]}); $('#eTexto').value=MES_ACTUAL[K.tx]; }
   }
   if(campo==='sug'){
-    MES_ACTUAL[K.sug]=n($('#ePrecioSug').value);
+    MES_ACTUAL[K.sug]=n($('#ePrecioSug').value); MES_ACTUAL[K.rm]=true;
     if(!MES_ACTUAL[K.ed]){ const a=anaActual(); MES_ACTUAL[K.tx]=textoActual(MES_ACTUAL[K.rec],{...a,sug:MES_ACTUAL[K.sug]}); $('#eTexto').value=MES_ACTUAL[K.tx]; }
   }
   if(campo==='texto'){ MES_ACTUAL[K.tx]=$('#eTexto').value; MES_ACTUAL[K.ed]=true; }
@@ -1040,7 +1043,7 @@ $('#eRec').onchange=()=>cambioEditor('rec');
 $('#eTipo').onchange=()=>cambioEditor('tipo');
 $('#ePrecioSug').oninput=()=>cambioEditor('sug');
 $('#eTexto').oninput=()=>cambioEditor('texto');
-$('#bRegenerar').onclick=()=>{ MES_ACTUAL[K.ed]=false; const a=anaActual(); $('#eTexto').value=textoActual(MES_ACTUAL[K.rec],{...a,sug:MES_ACTUAL[K.sug]}); MES_ACTUAL[K.tx]=$('#eTexto').value; cambioEditor('x'); };
+$('#bRegenerar').onclick=()=>{ MES_ACTUAL[K.ed]=false; MES_ACTUAL[K.rm]=false; const a=anaActual(); MES_ACTUAL[K.rec]=a.rec; MES_ACTUAL[K.sug]=a.sug; $('#eRec').value=a.rec; $('#ePrecioSug').value=a.sug??''; $('#eTexto').value=textoActual(MES_ACTUAL[K.rec],{...a,sug:MES_ACTUAL[K.sug]}); MES_ACTUAL[K.tx]=$('#eTexto').value; cambioEditor('x'); };
 
 function grafico(hist, hastaMes){
   const datosG = hist.filter(h=>h.mes<=hastaMes).slice(-6);
