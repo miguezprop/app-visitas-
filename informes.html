@@ -595,7 +595,7 @@ function textoReco(rec, a, p, m){
   CUR = p.moneda==='ARS' ? 'ARS' : 'USD';
   const sug = a.sug ? usd(a.sug) : null;
   const c = a.ctx || {};
-  const vistasTxt = (c.vZp!=null && c.prom) ? `El aviso tuvo ${fmt(c.vZp)} vistas en Zonaprop, ${c.vZp>=c.prom*0.95?'en línea con':'cerca de'} el promedio de avisos similares (${fmt(c.prom)})` : (a.vistas!=null ? `El aviso tuvo ${fmt(a.vistas)} vistas en el mes` : '');
+  const vistasTxt = (c.vZp!=null && c.prom) ? `El aviso tuvo ${fmt(c.vZp)} vistas en Zonaprop, ${c.vZp>=c.prom*0.95?'en línea con el':'cerca del'} promedio de avisos similares (${fmt(c.prom)})` : (a.vistas!=null ? `El aviso tuvo ${fmt(a.vistas)} vistas en el mes` : '');
   const bajasTxt = c.bajas && c.bajas.length ? ` Ya ajustamos el precio de ${usd(c.pIni)} a ${usd(a.precio)}${c.bajasSinEfecto?' y la respuesta no cambió':''}.` : '';
   const pautaTxt = c.pautas && c.pautas.length ? ` La pauta en redes ya la probamos (${c.pautaConsultas} consultas${c.pautaVisitas?` y ${c.pautaVisitas} visita${c.pautaVisitas>1?'s':''}`:''}), sin que aparezca una oferta.` : '';
   if(rec==='reservada') return p.operacion==='Alquiler'
@@ -625,7 +625,7 @@ function textoReco(rec, a, p, m){
       if(c.vis3>=3) return `En los últimos meses la propiedad tuvo ${c.vis3} visitas pero ninguna oferta: la gente viene, la ve y no avanza. Eso suele indicar que, en persona, el precio no se justifica frente a otras opciones de la zona.${bajasTxt} Recomendamos ajustar el precio${sug?` a ${sug}`:''} para convertir ese interés en una propuesta.`;
       return `La propiedad está teniendo exposición, pero el interés no se está convirtiendo en consultas, visitas y ofertas.${bajasTxt} Nuestra recomendación es ajustar el precio${sug?` a ${sug}`:' levemente'}, para quedar en línea con lo que hoy se está vendiendo en la zona y reactivar las consultas.`;
     case 'pauta': if(c.vZp===0) return `El aviso no registró vistas en Zonaprop en el mes: hay que revisar que esté publicado y activo en el portal. Una vez corregido, sumar pauta en redes durante el próximo mes y volver a medir en 30 días.`;
-      return `${vistasTxt ?vistasTxt.replace('en línea con','por debajo de').replace('cerca de','por debajo de')+': el' : 'El'} aviso está llegando a poca gente, así que todavía no se puede leer si el precio es el correcto. Antes de tocarlo, te recomendamos sumar pauta paga en redes durante el próximo mes para multiplicar la exposición, y volver a medir en 30 días.`;
+      return `${vistasTxt ?vistasTxt.replace('en línea con el','por debajo del').replace('cerca del','por debajo del')+': el' : 'El'} aviso está llegando a poca gente, así que todavía no se puede leer si el precio es el correcto. Antes de tocarlo, te recomendamos sumar pauta paga en redes durante el próximo mes para multiplicar la exposición, y volver a medir en 30 días.`;
     case 'presentacion':
       if(c.vistasBajas) return `Aun con pauta, el aviso llega a poca gente: en los listados no se elige para entrar. Te proponemos renovar fotos (portada), título y descripción, y si hace falta un video corto. Si en 30 días no mejora, vamos a revisar el precio.`;
       return `La propiedad genera consultas (${c.cons2} en los últimos dos meses) pero no se están concretando visitas. Te proponemos renovar fotos y video, y completar la información del aviso (metros, estado, lo que incluye) para que llegue a la visita quien realmente está interesado. Si en 30 días no mejora, vamos a revisar el precio.`;
