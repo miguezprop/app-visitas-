@@ -680,6 +680,27 @@ async function cargarLista(){
   el.querySelectorAll('.prop').forEach(c=>c.onclick=()=>abrirProp(c.dataset.id));
   filtrarLista();
   mostrarBanner();
+  if(!cargarLista._refrescando) refrescarUltimos();
+}
+// La tarjeta de cada propiedad muestra lo mismo que su informe: se recalcula con los datos actuales
+// (y se guarda si cambió), en vez de quedarse con lo que se guardó la última vez.
+async function refrescarUltimos(){
+  cargarLista._refrescando=true; let cambio=false;
+  try{
+    for(const p of PROPS){
+      let hist=[]; try{ hist=await datos.meses(p.id); }catch(e){ continue; }
+      const u=hist[hist.length-1];
+      if(!u) continue;
+      const a=analizar(p,u,hist);
+      const nuevo={mes:u.mes, rec:(u.recManual&&u.rec)? u.rec : (u.reservada?'reservada':a.rec), consultas:a.consultas, visitas:z(u.visitas)};
+      const v=p.ultimo||{};
+      if(v.mes!==nuevo.mes || v.rec!==nuevo.rec || v.consultas!==nuevo.consultas || v.visitas!==nuevo.visitas){
+        p.ultimo=nuevo; cambio=true;
+        const {id,_nueva,...o}=p; try{ await datos.guardarProp(id,o); }catch(e){}
+      }
+    }
+    if(cambio){ const q=$('#buscar').value; await cargarLista(); $('#buscar').value=q; filtrarLista(); }
+  } finally { cargarLista._refrescando=false; }
 }
 // Buscador: cada palabra que se escribe tiene que aparecer (en cualquier orden).
 function filtrarLista(){
