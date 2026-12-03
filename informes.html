@@ -200,6 +200,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
           <div><label>Moneda</label><select name="moneda"><option value="USD">USD</option><option value="ARS">$ (pesos)</option></select></div>
           <div><label>Precio publicado *</label><input name="precio" type="number" min="0" step="500" required></div>
           <div><label>m² cubiertos</label><input name="m2" type="number" min="0" step="1"></div>
+          <div><label>Último ajuste de precio</label><div class="fila" style="flex-wrap:nowrap"><input name="ajusteFecha" type="date" title="Fecha del ajuste"><input name="ajusteDe" type="number" min="0" step="500" placeholder="Precio anterior"></div><div class="ayuda" id="ayudaAjuste">Si se bajó/subió el precio y Tokko no lo registró: fecha y precio que tenía antes.</div></div>
           <div><label>Volvió a publicarse el</label><input name="fechaRepublicacion" type="date"><div class="ayuda">Si estuvo pausada (alquilada, papeles, etc.): los días publicada se cuentan desde acá.</div></div>
           <div><label>Situación</label><label style="font-weight:400;display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="alquilada" style="width:auto"> En venta con inquilino</label><label style="font-weight:400;display:flex;gap:6px;align-items:center"><input type="checkbox" name="sinInforme" style="width:auto"> No hacer informe</label></div>
           <div class="ancho"><label>Nota interna (no sale en el informe)</label><textarea name="notaInterna" style="min-height:60px" placeholder="Ej: tiene una construcción a demoler atrás que espanta a los compradores"></textarea></div>
@@ -437,19 +438,28 @@ function loHecho(p, m, hist){
   if(z(m.visitas)) l.push(`Coordinamos y realizamos <b>${z(m.visitas)} visita${z(m.visitas)>1?'s':''}</b>.`);
   const prev=hist.filter(h=>h.mes<m.mes).slice(-1)[0]; if(prev && n(prev.precio) && n(m.precio) && n(m.precio)!==n(prev.precio)) l.push(`${n(m.precio)<n(prev.precio)?'Ajustamos':'Actualizamos'} el precio de ${usd(n(prev.precio))} a ${usd(n(m.precio))}.`);
   { const ult=hist.reduce((x,h)=>h.mes>x?h.mes:x, m.mes); if(m.mes>=ult && n(p.precio) && n(m.precio) && n(p.precio)<n(m.precio)) l.push(`Ajustamos el precio de ${usd(n(m.precio))} a ${usd(n(p.precio))}.`); }
+  for(const e of (p.historialPrecios||[])) if(e.fecha.slice(0,7)===m.mes && !l.some(x=>x.includes(usd(e.a)))) l.push(`${e.a<e.de?'Ajustamos':'Actualizamos'} el precio de ${usd(e.de)} a ${usd(e.a)} (${e.fecha.split('-').reverse().join('/')}).`);
   return l;
 }
 
 /* Contexto histórico de la propiedad: lo que un buen tasador mira antes de opinar */
 function contexto(p, m, hist, vZp, prom){
   const cons = h => consTotal(h);
-  const hs = hist.filter(h=>h.mes<m.mes).concat([m]).sort((a,b)=>a.mes.localeCompare(b.mes));
+  // Meses sin datos cargados entre la publicación y el informe: Tokko no informó consultas (cuentan como 0).
+  const pub = (fechaPubEf(p)||'').slice(0,7);
+  const desdeMes = [pub, '2026-06'].filter(Boolean).sort().pop();
+  const hsBase = hist.filter(h=>h.mes<m.mes).concat([m]);
+  const hs = [];
+  if(desdeMes && desdeMes<=m.mes){ for(let x=desdeMes; x<=m.mes; x=mesMenos(x,-1)){ hs.push(hsBase.find(h=>h.mes===x) || {mes:x, sinDatos:true}); } }
+  else hs.push(...hsBase.sort((a,b)=>a.mes.localeCompare(b.mes)));
   let mesesSinConsultas=0; for(let i=hs.length-1;i>=0;i--){ if(cons(hs[i])===0) mesesSinConsultas++; else break; }
   const desdeSinConsultas = mesesSinConsultas ? hs[hs.length-mesesSinConsultas].mes : null;
   const l2=hs.slice(-2), l3=hs.slice(-3);
   const sum=(arr,f)=>arr.reduce((s,h)=>s+f(h),0);
-  const bajas=[]; for(let i=1;i<hs.length;i++){ const a=n(hs[i-1].precio), b=n(hs[i].precio); if(a&&b&&b<a) bajas.push({mes:hs[i].mes, de:a, a:b}); }
-  const pIni = hs.length? n(hs[0].precio) : null, pAct = n(m.precio) ?? n(p.precio);
+  const bajas=[]; { const conP=hs.filter(h=>n(h.precio)); for(let i=1;i<conP.length;i++){ const a=n(conP[i-1].precio), b=n(conP[i].precio); if(a&&b&&b<a) bajas.push({mes:conP[i].mes, de:a, a:b}); } }
+  for(const e of (p.historialPrecios||[])){ if(e.a<e.de && e.fecha.slice(0,7)<=m.mes && !bajas.some(b=>b.de===e.de&&b.a===e.a)) bajas.push({mes:e.fecha.slice(0,7), de:e.de, a:e.a, fecha:e.fecha}); }
+  bajas.sort((x,y)=>x.mes.localeCompare(y.mes));
+  const pIni = bajas.length ? Math.max(...bajas.map(b=>b.de), n((hs.find(h=>n(h.precio))||{}).precio)||0) : (hs.length? n((hs.find(h=>n(h.precio))||{}).precio) : null), pAct = n(m.precio) ?? n(p.precio);
   const pctBajado = (pIni && pAct && pAct<pIni) ? (1-pAct/pIni)*100 : 0;
   const ultBaja = bajas[bajas.length-1];
   const consDesdeBaja = ultBaja ? sum(hs.filter(h=>h.mes>=ultBaja.mes), cons) : null;
@@ -487,7 +497,11 @@ function analizar(p, m, hist){
   const esUlt = m.mes>=ultMes;
   const precioMes = n(m.precio);
   const precio = (esUlt && n(p.precio)) ? n(p.precio) : (precioMes ?? n(p.precio));
-  const recienAjustado = esUlt && precioMes && n(p.precio) && n(p.precio)<precioMes ? {de:precioMes, a:n(p.precio)} : null;
+  let recienAjustado = esUlt && precioMes && n(p.precio) && n(p.precio)<precioMes ? {de:precioMes, a:n(p.precio)} : null;
+  // También cuenta un ajuste registrado (Tokko o a mano) en los últimos 60 días antes del cierre del informe.
+  if(!recienAjustado && esUlt){ const lim=new Date(finDeMes(m.mes).getTime()-60*86400000).toISOString().slice(0,10);
+    const e=(p.historialPrecios||[]).filter(x=>x.a<x.de && x.a===n(p.precio) && x.fecha>=lim).sort((a,b)=>b.fecha.localeCompare(a.fecha))[0];
+    if(e) recienAjustado={de:e.de, a:e.a, fecha:e.fecha}; }
   const hasta = new Date(Math.min(finDeMes(m.mes), new Date()));
   const dias = fechaPubEf(p) ? diasEntre(new Date(fechaPubEf(p)+'T00:00:00'), hasta) : null;
   const tasaC = vistas ? consultas/vistas*100 : null;
@@ -813,6 +827,7 @@ function llenarFormProp(p){
   const f=$('#fProp');
   ['link','direccion','barrio','codigo','fechaPublicacion','fechaRepublicacion','precio','m2','propietario','telPropietario','notaInterna'].forEach(k=>f[k].value=p[k]??'');
   f.alquilada.checked=!!p.alquilada; f.sinInforme.checked=!!p.sinInforme;
+  { const hp=(p.historialPrecios||[]).slice().sort((a,b)=>a.fecha.localeCompare(b.fecha)); const u=hp[hp.length-1]; f.ajusteFecha.value=u?u.fecha:''; f.ajusteDe.value=u?u.de:''; }
   f.tipo.value = p.tipo || 'Casa'; f.operacion.value = p.operacion || 'Venta'; f.moneda.value = p.moneda || 'USD';
   // Si la propiedad está en Tokko, la fecha de publicación sale de Tokko y no se edita a mano.
   const deTokko = !!(p.codigo && (p.origenTokko || p.fechaDeTokko || /^tk/.test(p.id||'')));
@@ -865,6 +880,8 @@ $('#fProp').onsubmit=async e=>{
   const f=e.target; const {id:_i, _nueva:_n, ...previo}=ACTUAL; const o={...previo};
   ['link','direccion','barrio','tipo','codigo','fechaPublicacion','fechaRepublicacion','propietario','telPropietario','operacion','moneda','notaInterna'].forEach(k=>o[k]=f[k].value.trim());
   o.alquilada=f.alquilada.checked; o.sinInforme=f.sinInforme.checked;
+  delete o.ajusteFecha; delete o.ajusteDe;
+  if(f.ajusteFecha.value && n(f.ajusteDe.value)){ const e={fecha:f.ajusteFecha.value, de:n(f.ajusteDe.value), a:n(f.precio.value)}; o.historialPrecios=(ACTUAL.historialPrecios||[]).filter(x=>x.fecha!==e.fecha).concat([e]); }
   ['precio','m2'].forEach(k=>o[k]=n(f[k].value)); if(ACTUAL.valorM2Mercado!=null) o.valorM2Mercado=ACTUAL.valorM2Mercado;
   o.actualizado = new Date().toISOString();
   try{ await datos.guardarProp(ACTUAL.id,o); }catch(err){ toast('No se pudo guardar. Probá de nuevo.'); return; }

@@ -87,6 +87,8 @@ async function sincronizar(db, tokko) {
     if (t.ambientes != null && t.ambientes !== ex.ambientes) cambios.ambientes = t.ambientes;
     if (t.precio != null && t.precio !== ex.precio) {
       cambios.precio = t.precio; cambios.moneda = t.moneda; cambios.actualizado = ahora;
+      // Historial de precios: el informe lo usa para saber si el precio se acaba de ajustar.
+      if (ex.precio != null) cambios.historialPrecios = admin.firestore.FieldValue.arrayUnion({ fecha: ahora.slice(0, 10), de: ex.precio, a: t.precio });
       res.precios.push(`${ex.direccion || t.direccion}: ${ex.precio ?? '–'} → ${t.precio}`);
     }
     if (ex.bajaTokko) {
