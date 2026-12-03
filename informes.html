@@ -477,7 +477,8 @@ function analizar(p, m, hist){
   if(m.reservada){ rec='reservada'; }
   else if(esAlq){
     // Alquiler: manda la cantidad de consultas; después, las visitas.
-    if(z(m.ofertas)>0) rec='negociar';
+    if(!precio || precio<100) rec='mantener-alerta';
+    else if(z(m.ofertas)>0) rec='negociar';
     else if(ctx.nueva && consultas<ALQ.minConsultas) rec='mantener-alerta';      // recién publicada: todavía no se puede leer
     else if(consultas<ALQ.minConsultas && vistasBajas && !ctx.pautaReciente) rec='pauta';
     else if(consultas<ALQ.minConsultas){ rec='bajar'; sug=redondear(precio*(ctx.bajasSinEfecto?0.90:0.93)); }
@@ -605,7 +606,8 @@ function textoReco(rec, a, p, m){
     case 'bajar': return `${vistasTxt ? vistasTxt+', pero' : 'El aviso se está viendo, pero'} recibió pocas consultas en el mes (${a.consultas}), y en alquileres eso suele indicar que el valor quedó por encima de lo que hoy se paga en la zona. Recomendamos ajustar el valor del alquiler${sug?` a ${sug} mensuales`:' levemente'}, para quedar en línea con lo que hoy se alquila en la zona.`;
     case 'pauta': if(c.vZp===0) return `El aviso no registró vistas en Zonaprop en el mes: hay que revisar que esté publicado y activo en el portal. Una vez corregido, sumar pauta en redes y volver a medir en 30 días.`; return `El aviso está llegando a poca gente y por eso todavía hay pocas consultas. Antes de tocar el valor, te recomendamos sumar pauta paga en redes durante el próximo mes y volver a medir en 30 días.`;
     case 'presentacion': return `La propiedad genera consultas pero no se están concretando visitas. Te proponemos renovar fotos y descripción del aviso, y revisar con vos los requisitos que estamos pidiendo. Si en 30 días no mejora, vamos a revisar el valor.`;
-    case 'mantener-alerta': return (a.dias!=null && a.dias<45)
+    case 'mantener-alerta': if(!a.precio || a.precio<100) return `Falta cargar el valor publicado del alquiler para poder analizarlo. Con los datos del mes: ${a.consultas} consulta${a.consultas===1?'':'s'} y ${z(m.visitas)} visita${z(m.visitas)===1?'':'s'}.`;
+      return (a.dias!=null && a.dias<45)
       ? `La propiedad lleva ${a.dias} días publicada: todavía es pronto para sacar conclusiones. Recomendamos sostener el valor y volver a medir el mes que viene.`
       : `Hay movimiento (consultas y visitas), pero todavía sin reserva. Recomendamos sostener el valor 30 días más; si en el próximo informe no aparece un interesado firme, conviene revisarlo.`;
     default: return z(m.visitas)>=ALQ.muchasVisitas
