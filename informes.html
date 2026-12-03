@@ -1392,7 +1392,16 @@ async function syncDiaria(){
    ========================================================= */
 const MIN_INACTIVIDAD = 15;
 let timerInact=null;
-function resetInactividad(){ clearTimeout(timerInact); timerInact=setTimeout(()=>{ toast('Se cerró la sesión por inactividad'); auth.signOut(); }, MIN_INACTIVIDAD*60*1000); }
+// La sesión es compartida entre pestañas: solo se cierra si no hubo actividad en NINGUNA pestaña de la app.
+// (Antes, una pestaña olvidada abierta cerraba la sesión de todas.)
+const LS_ACT='informes_ultimaActividad';
+function marcarActividad(){ try{ localStorage.setItem(LS_ACT, String(Date.now())); }catch(e){} }
+function ultimaActividad(){ try{ return +localStorage.getItem(LS_ACT)||0; }catch(e){ return 0; } }
+function resetInactividad(){ marcarActividad(); programarCierre(MIN_INACTIVIDAD*60*1000); }
+function programarCierre(ms){ clearTimeout(timerInact); timerInact=setTimeout(()=>{
+  const resta = MIN_INACTIVIDAD*60*1000 - (Date.now()-ultimaActividad());
+  if(resta>5000){ programarCierre(resta); return; }                 // hubo actividad en otra pestaña: seguir esperando
+  toast('Se cerró la sesión por inactividad'); auth.signOut(); }, ms); }
 ['click','keydown','mousemove','touchstart','scroll'].forEach(ev=>document.addEventListener(ev, ()=>{ if(auth.currentUser) resetInactividad(); }, {passive:true}));
 
 $('#fLogin').onsubmit=e=>{
