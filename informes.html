@@ -538,7 +538,11 @@ function mesMenos(ym,k){ const [y,m]=ym.split('-').map(Number); const d=new Date
 function tocaTrimestral(p, mes){ if(!p.fechaPublicacion) return false; const d=mesesEntre(p.fechaPublicacion.slice(0,7), mes); return d>=2 && (d+1)%3===0; }
 let VISTA_TIPO='mensual';
 let K={rec:'rec',sug:'precioSug',tx:'texto',ed:'textoEditado'};
-function setTipo(t){ VISTA_TIPO=t; K = t==='trimestral' ? {rec:'recT',sug:'precioSugT',tx:'textoT',ed:'textoEditadoT',rm:'recManualT'} : t==='completo' ? {rec:'recC',sug:'precioSugC',tx:'textoC',ed:'textoEditadoC',rm:'recManualC'} : {rec:'rec',sug:'precioSug',tx:'texto',ed:'textoEditado',rm:'recManual'}; }
+// La recomendación y el precio sugerido son UNO SOLO para la propiedad en ese mes (rec / precioSug / recManual):
+// el mensual, el trimestral y el completo siempre coinciden; si se cambia a mano en uno, cambia en todos.
+// Lo que es propio de cada informe es el texto (cada uno cuenta su período), y se rehace si la recomendación cambia.
+function setTipo(t){ VISTA_TIPO=t; const base={rec:'rec',sug:'precioSug',rm:'recManual'};
+  K = t==='trimestral' ? {...base,tx:'textoT',ed:'textoEditadoT',tr:'textoRecT',old:'recT'} : t==='completo' ? {...base,tx:'textoC',ed:'textoEditadoC',tr:'textoRecC',old:'recC'} : {...base,tx:'texto',ed:'textoEditado',tr:'textoRec',old:'rec'}; }
 function mesPub(p, hist){ if(p.fechaPublicacion) return p.fechaPublicacion.slice(0,7); return hist.length? hist[0].mes : null; }
 function rangoMeses(ms){ if(!ms.length) return ''; const f=x=>MESES[+x.mes.slice(5)-1]; return ms.length===1? f(ms[0]) : f(ms[0])+' a '+f(ms[ms.length-1]); }
 function analizarTri(p, m, hist, completo){
@@ -901,9 +905,9 @@ async function abrirMesTodos(mes){
   for(const it of MT){
     if(!it.m) continue;
     const a0=analizar(it.p,it.m,it.hist);
-    const desact = !it.m.textoEditado && !it.m.recManual && (it.m.rec!==a0.rec || (it.m.precioSug??null)!==(a0.sug??null));
+    const desact = !it.m.recManual && (it.m.rec!==a0.rec || (it.m.precioSug??null)!==(a0.sug??null));
     if(!it.m.rec || desact){
-      const a=a0; it.m.rec=a.rec; it.m.precioSug=a.sug; if(!(it.m.textoEditado && it.m.texto)){ it.m.texto=textoReco(a.rec,a,it.p,it.m); it.m.textoEditado=false; }
+      const a=a0; const recTxt=it.m.textoRec ?? it.m.rec; it.m.rec=a.rec; it.m.precioSug=a.sug; if(!(it.m.textoEditado && it.m.texto && recTxt===a.rec)){ it.m.texto=textoReco(a.rec,a,it.p,it.m); it.m.textoEditado=false; } it.m.textoRec=a.rec;
       const {id:_x, ...mm}=it.m;
       try{ await datos.guardarMes(it.p.id,mes,mm); }catch(e){}
       const ult=it.hist[it.hist.length-1];
@@ -1012,9 +1016,13 @@ function verInforme(mes, tipo){
   const a = anaActual();
   // Si nadie la tocó a mano, la recomendación y el texto se recalculan siempre con los datos actuales
   // (así el mensual, el trimestral y el completo coinciden y se actualizan cuando entran datos nuevos).
-  if(!MES_ACTUAL[K.ed] && !MES_ACTUAL[K.rm]){ MES_ACTUAL[K.rec]=a.rec; MES_ACTUAL[K.sug]=a.sug; MES_ACTUAL[K.tx]=textoActual(a.rec,a); }
-  if(!MES_ACTUAL[K.rec]){ MES_ACTUAL[K.rec]=a.rec; MES_ACTUAL[K.sug]=a.sug; }
-  if(!MES_ACTUAL[K.tx]) MES_ACTUAL[K.tx]=textoActual(MES_ACTUAL[K.rec],a);
+  const M=MES_ACTUAL;
+  const recDelTexto = M[K.tr] ?? M[K.old] ?? null;   // para qué recomendación se escribió el texto guardado
+  // Recomendación compartida: si nadie la eligió a mano, sale del análisis con toda la historia.
+  if(!M.recManual || !M.rec){ M.rec=a.rec; M.precioSug=a.sug; }
+  // Texto de este informe: se respeta si fue editado PARA esta misma recomendación; si no, se rehace.
+  if(!M[K.ed] || !M[K.tx] || (recDelTexto && recDelTexto!==M.rec)){ M[K.tx]=textoActual(M.rec,{...a,sug:M.precioSug}); M[K.ed]=false; }
+  M[K.tr]=M.rec;
   $('#eTipo').value = VISTA_TIPO;
   $('#eRec').value = MES_ACTUAL[K.rec];
   $('#ePrecioSug').value = MES_ACTUAL[K.sug] ?? '';
@@ -1028,13 +1036,14 @@ function cambioEditor(campo){
     MES_ACTUAL[K.rec]=$('#eRec').value; MES_ACTUAL[K.rm]=true;
     const a=anaActual();
     if(MES_ACTUAL[K.rec]==='bajar' && !MES_ACTUAL[K.sug]){ MES_ACTUAL[K.sug] = a.sug || precioAjustado(a.precio,ACTUAL); $('#ePrecioSug').value=MES_ACTUAL[K.sug]; }
-    if(!MES_ACTUAL[K.ed]){ MES_ACTUAL[K.tx]=textoActual(MES_ACTUAL[K.rec],{...a,sug:MES_ACTUAL[K.sug]}); $('#eTexto').value=MES_ACTUAL[K.tx]; }
+    // la recomendación cambió: el texto se rehace (un texto escrito para otra recomendación ya no sirve)
+    MES_ACTUAL[K.tx]=textoActual(MES_ACTUAL[K.rec],{...a,sug:MES_ACTUAL[K.sug]}); MES_ACTUAL[K.ed]=false; MES_ACTUAL[K.tr]=MES_ACTUAL.rec; $('#eTexto').value=MES_ACTUAL[K.tx];
   }
   if(campo==='sug'){
     MES_ACTUAL[K.sug]=n($('#ePrecioSug').value); MES_ACTUAL[K.rm]=true;
     if(!MES_ACTUAL[K.ed]){ const a=anaActual(); MES_ACTUAL[K.tx]=textoActual(MES_ACTUAL[K.rec],{...a,sug:MES_ACTUAL[K.sug]}); $('#eTexto').value=MES_ACTUAL[K.tx]; }
   }
-  if(campo==='texto'){ MES_ACTUAL[K.tx]=$('#eTexto').value; MES_ACTUAL[K.ed]=true; }
+  if(campo==='texto'){ MES_ACTUAL[K.tx]=$('#eTexto').value; MES_ACTUAL[K.ed]=true; MES_ACTUAL[K.tr]=MES_ACTUAL.rec; MES_ACTUAL.recManual=true; }
   renderInforme();
   clearTimeout(guardarTimer);
   guardarTimer=setTimeout(async()=>{ try{ const {id:_x, ...mm}=MES_ACTUAL; await datos.guardarMes(ACTUAL.id,MES_ACTUAL.mes,mm); await actualizarUltimo(); }catch(e){ toast('No se pudo guardar el cambio'); } }, 900);
