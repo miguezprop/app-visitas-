@@ -1374,7 +1374,7 @@ async function sincronizarTokko(manual){
     if(partes.length || manual) toast(partes.length ? 'Tokko: '+partes.join(', ') : 'Todo al día con Tokko');
     if(d.bajasSuspendidas) toast('Tokko devolvió una lista incompleta: no se marcó ninguna baja.');
     // Historial de Tokko (cambios de precio con fecha y portales donde está publicada)
-    try{ await fetch('/.netlify/functions/sync-tokko-historial',{method:'POST',headers:{Authorization:'Bearer '+token}}); }catch(e){}
+    try{ let desde=0; for(let i=0;i<20 && desde!=null;i++){ const rh=await fetch('/.netlify/functions/sync-tokko-historial?desde='+desde,{method:'POST',headers:{Authorization:'Bearer '+(await auth.currentUser.getIdToken())}}); const dh=await rh.json().catch(()=>({})); desde = rh.ok ? dh.siguiente : null; } }catch(e){}
     await pintarSyncInfo();
     if(!$('#vLista').classList.contains('oculto')) cargarLista();
   }catch(e){ if(manual) toast('No se pudo conectar para actualizar'); }

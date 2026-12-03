@@ -39,13 +39,15 @@ function leerHistorial(html) {
   return { eventos, precios, portales };
 }
 
-async function sincronizar() {
+async function sincronizar(desde = 0, lote = 6) {
   const db = admin.firestore();
   const s = nuevaSesion();
   await ingresar(s);
   const snap = await db.collection(COL).get();
-  const props = snap.docs.filter(d => /^tk\d+$/.test(d.id) && !d.data().bajaTokko);
-  const res = { propiedades: props.length, conCambiosDePrecio: [], errores: 0 };
+  const todas = snap.docs.filter(d => /^tk\d+$/.test(d.id) && !d.data().bajaTokko).sort((a, b) => a.id.localeCompare(b.id));
+  // Se procesa de a tandas (cada llamada tiene poco tiempo): la app llama de nuevo con "siguiente" hasta terminar.
+  const props = todas.slice(desde, desde + lote);
+  const res = { total: todas.length, desde, procesadas: props.length, siguiente: desde + lote < todas.length ? desde + lote : null, conCambiosDePrecio: [], errores: 0 };
   await enParalelo(props, 6, async d => {
     const id = d.id.slice(2);
     const r = await s.pedir(`${BASE}/property/${id}/`);
@@ -77,7 +79,8 @@ exports.handler = async (event) => {
     return { statusCode: 401, body: JSON.stringify({ error: 'Hay que iniciar sesión.' }) };
   }
   try {
-    const r = await sincronizar();
+    const q = event.queryStringParameters || {};
+    const r = await sincronizar(Math.max(0, +q.desde || 0), Math.min(10, Math.max(1, +q.lote || 6)));
     return { statusCode: 200, body: JSON.stringify({ ok: true, ...r }) };
   } catch (err) {
     return { statusCode: 500, body: JSON.stringify({ error: err.message }) };
