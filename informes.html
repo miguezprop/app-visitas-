@@ -473,6 +473,7 @@ function contexto(p, m, hist, vZp, prom){
     bajasSinEfecto: !!ultBaja && consDesdeBaja===0,
     cons2:sum(l2,cons), vis2:sum(l2,h=>z(h.visitas)), cons3:sum(l3,cons), vis3:sum(l3,h=>z(h.visitas)), ofe3:sum(l3,h=>z(h.ofertas)),
     pautas, pautaReciente: l3.some(h=>h.pauta==='si'), pautaConsultas: sum(pautas,cons), pautaVisitas: sum(pautas,h=>z(h.visitas)),
+    vistasBuenas: (vZp!=null && prom) ? vZp >= prom : false,
     nueva: dias!=null && dias<45, vieja: dias!=null && dias>(lento||alquilada?730:365), lento, alquilada, diasAlerta: UMBRAL.diasAlerta*(lento||alquilada?2:1), vZp, prom, vistasBajas,
     tasaCons: (()=>{ const v=sum(l2,h=>z(n(h.vistasZp)??n(h.vistas))); return v? sum(l2,cons)/v*100 : null; })()
   };
@@ -551,7 +552,7 @@ function analizar(p, m, hist){
     else if(ctx.cons2<6 && ctx.vis2<ALQ.muchasVisitas){ rec='bajar'; sug=normal(); }   // 3-5 consultas en dos meses es poquísimo: precio
     else if(ctx.vis2===0 && ctx.cons2>=10) rec='presentacion';                         // muchas consultas y nadie visita: el aviso/la info
     else if(ctx.vis2>=ALQ.muchasVisitas) rec='mantener';                               // muchas visitas: buen camino
-    else rec='mantener-alerta';                                                       // consultas, pero una o dos visitas: medir un mes más
+    else rec = (ctx.vistasBuenas && !ctx.pautaReciente) ? 'pauta' : 'mantener-alerta';   // consultas pero una o dos visitas: si las vistas orgánicas son buenas, potenciar con pauta
     if(sug!=null && sug>=precio) sug=redondear(precio*0.95);
   }
   else if(!precio || precio<100) rec='mantener-alerta';                                // sin precio cargado: no se puede opinar del valor
@@ -570,6 +571,9 @@ function analizar(p, m, hist){
   else if(ctx.cons2>=3 && ctx.vis2===0 && !ctx.alquilada){ if(ctx.tasaCons!=null && ctx.tasaCons<1.5){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); } else rec='presentacion'; }
   // 5) Más de 90 días sin ofertas: con pocas visitas (menos de 6 en 3 meses) es precio; con muchas visitas, un ajuste chico.
   else if(dias!=null && dias>ctx.diasAlerta && ctx.ofe3===0){ rec='bajar'; if(ctx.vis3>=6){ sug=ajusteChico(precio,p); ctx.ajusteChico=true; } else sug=precioObjetivo(precio,p,ctx); }
+  // Pauta: solo cuando la propiedad ya tiene vistas orgánicas que valen la pena (en el promedio o arriba) y genera consultas:
+  // ahí la pauta potencia algo que funciona. Si no la ven o no consultan, la pauta es tirar plata.
+  if(!esAlq && (rec==='mantener'||rec==='mantener-alerta') && !m.reservada && !ctx.nueva && ctx.vistasBuenas && ctx.cons2>=3 && !ctx.pautaReciente && ctx.ofe3===0) rec='pauta';
   if(sug!=null && sug>=precio) sug=precioAjustado(precio,p);
   // Si el precio se acaba de ajustar, primero hay que medir el efecto: no se sugiere otra baja.
   if(recienAjustado && rec==='bajar'){ rec='mantener-alerta'; sug=null; }
@@ -683,7 +687,9 @@ function textoReco(rec, a, p, m){
   if(p.operacion==='Alquiler') switch(rec){
     case 'negociar': return `Hay un interesado concreto en alquilarla. Te proponemos avanzar esta semana con la reserva y la documentación de garantía para no perder al candidato.`;
     case 'bajar': return `${vistasTxt ? vistasTxt+', pero' : 'El aviso se está viendo, pero'} recibió pocas consultas (${a.consultas} en el mes${c.cons2!=null&&c.cons2!==a.consultas?`, ${c.cons2} en los últimos dos meses`:''}) y ${c.vis2?`solo ${c.vis2} visita${c.vis2>1?'s':''}`:'ninguna visita'}, y en alquileres eso suele indicar que el valor quedó por encima de lo que hoy se paga en la zona. Recomendamos ajustar el valor del alquiler${sug?` a ${sug} mensuales`:' levemente'}, para quedar en línea con lo que hoy se alquila en la zona.`;
-    case 'pauta': if(c.vZp===0) return `El aviso no registró vistas en Zonaprop en el mes: hay que revisar que esté publicado y activo en el portal. Una vez corregido, sumar pauta en redes y volver a medir en 30 días.`; return `El aviso está llegando a poca gente y por eso todavía hay pocas consultas. Antes de tocar el valor, te recomendamos sumar pauta paga en redes durante el próximo mes y volver a medir en 30 días.`;
+    case 'pauta': if(c.vZp===0) return `El aviso no registró vistas en Zonaprop en el mes: hay que revisar que esté publicado y activo en el portal. Una vez corregido, sumar pauta en redes y volver a medir en 30 días.`;
+      if(c.vistasBuenas) return `El aviso tiene buena respuesta orgánica (${fmt(c.vZp)} vistas, por encima del promedio de ${fmt(c.prom)}, y ${c.cons2} consultas en dos meses), pero todavía pocas visitas. Recomendamos potenciarlo con pauta paga en redes para sumar interesados y concretar visitas.`;
+      return `El aviso está llegando a poca gente y por eso todavía hay pocas consultas. Antes de tocar el valor, te recomendamos sumar pauta paga en redes durante el próximo mes y volver a medir en 30 días.`;
     case 'presentacion': return `La propiedad genera consultas pero no se están concretando visitas. Te proponemos renovar fotos y descripción del aviso, y revisar con vos los requisitos que estamos pidiendo. Si en 30 días no mejora, vamos a revisar el valor.`;
     case 'mantener-alerta': if(c.recienAjustado) return `Ya ajustamos el valor de ${usd(c.recienAjustado.de)} a ${usd(c.recienAjustado.a)} mensuales. Recomendamos sostenerlo y medir el mes que viene cómo responden las consultas y las visitas.`;
       if(!a.precio || a.precio<100) return `Falta cargar el valor publicado del alquiler para poder analizarlo. Con los datos del mes: ${a.consultas} consulta${a.consultas===1?'':'s'} y ${z(m.visitas)} visita${z(m.visitas)===1?'':'s'}.`;
@@ -708,6 +714,7 @@ function textoReco(rec, a, p, m){
       if(c.vis3>=3) return `En los últimos meses la propiedad tuvo ${c.vis3} visitas pero ninguna oferta: la gente viene, la ve y no avanza. Eso suele indicar que, en persona, el precio no se justifica frente a otras opciones de la zona.${bajasTxt} Recomendamos ajustar el precio${sug?` a ${sug}`:''} para convertir ese interés en una propuesta.`;
       return `La propiedad está teniendo exposición, pero el interés no se está convirtiendo en consultas, visitas y ofertas.${bajasTxt} Nuestra recomendación es ajustar el precio${sug?` a ${sug}`:' levemente'}, para quedar en línea con lo que hoy se está vendiendo en la zona y reactivar las consultas.`;
     case 'pauta': if(c.vZp===0) return `El aviso no registró vistas en Zonaprop en el mes: hay que revisar que esté publicado y activo en el portal. Una vez corregido, sumar pauta en redes durante el próximo mes y volver a medir en 30 días.`;
+      if(c.vistasBuenas) return `La propiedad tiene buena respuesta orgánica: ${fmt(c.vZp)} vistas en Zonaprop (por encima del promedio de ${fmt(c.prom)}) y ${c.cons2} consultas en los últimos dos meses. El precio está funcionando; es el momento de potenciarla con pauta paga en redes para llegar a más compradores y acelerar las visitas y la oferta.`;
       return `${vistasTxt ?vistasTxt.replace('en línea con el','por debajo del').replace('cerca del','por debajo del')+': el' : 'El'} aviso está llegando a poca gente, así que todavía no se puede leer si el precio es el correcto. Antes de tocarlo, te recomendamos sumar pauta paga en redes durante el próximo mes para multiplicar la exposición, y volver a medir en 30 días.`;
     case 'presentacion':
       if(c.vistasBajas) return `Aun con pauta, el aviso llega a poca gente: en los listados no se elige para entrar. Te proponemos renovar fotos (portada), título y descripción, y si hace falta un video corto. Si en 30 días no mejora, vamos a revisar el precio.`;
