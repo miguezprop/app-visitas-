@@ -1,7 +1,8 @@
 // Trae de Meta Ads cuánto se invirtió en pauta por propiedad en el mes, y cuántos formularios (leads) entraron.
 // Cruza cada anuncio con su propiedad por: link de la ficha (/p/ID), código de Tokko, o dirección
 // escrita en el nombre del anuncio / conjunto / campaña o en el texto del anuncio.
-// Guarda en informes_propiedades/{id}/meses/{mes}: pauta='si', inversionPauta (ARS), leadsPauta.
+// Guarda en informes_propiedades/{id}/meses/{mes}: pauta='si', inversionPauta (ARS), leadsPauta y convPauta
+// (conversaciones de WhatsApp/Messenger que inició cada anuncio, según Meta: así se cuentan aunque el chat no nombre la propiedad).
 // Si alguien cargó la inversión a mano, no se pisa: queda en inversionMeta para comparar.
 // Se usa desde informes.html (botón) y corre solo el día 1 de cada mes (pauta-mensual.js).
 // Necesita en Netlify: META_ADS_TOKEN (token de usuario del sistema con ads_read).
@@ -73,6 +74,7 @@ function porNombreCorto(nombres, props) {
 }
 
 const LEADS = ['lead', 'onsite_conversion.lead_grouped', 'leadgen_grouped'];
+const CONV = ['onsite_conversion.messaging_conversation_started_7d'];
 
 async function sincronizar(mes) {
   if (!process.env.META_ADS_TOKEN) throw new Error('Falta META_ADS_TOKEN en Netlify');
@@ -112,10 +114,12 @@ async function sincronizar(mes) {
     if (!ids.length) ids = porNombreCorto([f.ad_name, f.adset_name, f.campaign_name], props);
     if (!ids.length) { sinCruzar.push(`${f.campaign_name} › ${f.ad_name} ($${Math.round(+f.spend)})`); continue; }
     const leads = (f.actions || []).filter(x => LEADS.includes(x.action_type)).reduce((s, x) => Math.max(s, +x.value || 0), 0);
+    const conv = (f.actions || []).filter(x => CONV.includes(x.action_type)).reduce((s, x) => s + (+x.value || 0), 0);
     for (const id of ids) {
-      porProp[id] = porProp[id] || { gasto: 0, leads: 0, anuncios: [] };
+      porProp[id] = porProp[id] || { gasto: 0, leads: 0, conv: 0, anuncios: [] };
       porProp[id].gasto += +f.spend / ids.length;
       porProp[id].leads += leads / ids.length;
+      porProp[id].conv += conv / ids.length;
       porProp[id].anuncios.push(f.ad_name);
     }
   }
@@ -127,7 +131,7 @@ async function sincronizar(mes) {
     const ex = doc.exists ? doc.data() : {};
     const gasto = Math.round(x.gasto);
     const leads = Math.round(x.leads);
-    const cambios = { mes, inversionMeta: gasto, leadsPauta: leads, pautaAuto: true, pauta: 'si' };
+    const cambios = { mes, inversionMeta: gasto, leadsPauta: leads, convPauta: Math.round(x.conv), pautaAuto: true, pauta: 'si' };
     const invAMano = ex.inversionPauta != null && !ex.pautaAuto && ex.inversionPauta !== gasto;
     if (!invAMano) cambios.inversionPauta = gasto;
     const otrosAMano = ex.cOtros != null && !ex.leadsAuto && ex.cOtros !== leads;
@@ -140,7 +144,7 @@ async function sincronizar(mes) {
   const res = {
     mes, ultimaSync: new Date().toISOString(), anuncios: conGasto.length,
     invertido: Math.round(conGasto.reduce((s, f) => s + +f.spend, 0)),
-    propiedades: Object.fromEntries(Object.entries(porProp).map(([id, x]) => [id + ' ' + ((props.find(p => p.id === id) || {}).direccion || ''), { inversion: Math.round(x.gasto), leads: Math.round(x.leads) }])),
+    propiedades: Object.fromEntries(Object.entries(porProp).map(([id, x]) => [id + ' ' + ((props.find(p => p.id === id) || {}).direccion || ''), { inversion: Math.round(x.gasto), leads: Math.round(x.leads), conversaciones: Math.round(x.conv) }])),
     sinCruzar: sinCruzar.slice(0, 40), errores, actualizadas
   };
   await db.collection(CFG).doc('pauta').set({ ...res, ['mes_' + mes]: res.ultimaSync }, { merge: true });

@@ -409,16 +409,21 @@ const RECOS = {
 /* Desde cuándo hay registro de cada dato (para no mostrar 0 cuando en realidad no había registro) */
 const DESDE = { visitas:'2026-10', wa:'2026-11' };
 const NOTA_DATOS = 'Las visitas se registran desde octubre de 2026 y las consultas de WhatsApp desde noviembre de 2026, cuando empezamos a medir con este informe.';
-const consPauta = h => z(h.cOtros) + z(h.cWaPauta);                         // formularios de Meta + WhatsApp que empezó desde un anuncio
-const consOrg = h => Math.max(0, z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros)+z(h.cIb) - consPauta(h)); // portales, web y WhatsApp directo
+// Consultas de pauta: formularios de Meta + conversaciones de WhatsApp que inició el anuncio.
+// Para WhatsApp se toma lo que informa Meta por anuncio (convPauta) o, si es mayor, los chats leídos que empezaron desde un anuncio (cWaPauta).
+const waPauta = h => Math.max(z(h.cWaPauta), z(h.convPauta));
+const consPauta = h => z(h.cOtros) + waPauta(h);
+// Consultas por portales y WhatsApp directo (sin las que vinieron de un anuncio)
+const consOrg = h => z(h.cWeb) + z(h.cIb) + z(h.cTel) + Math.max(0, z(h.cWa) - z(h.cWaPauta));
+const consTotal = h => consOrg(h) + consPauta(h);
 /* Lo que hizo la inmobiliaria en el mes, con datos que ya están cargados */
 function loHecho(p, m, hist){
   const l=[];
   const port=[]; if(n(m.vistasZp)!=null||m.zpAuto) port.push('Zonaprop'); if(p.codigoIb||n(m.vistasIb)!=null||n(m.vistasIbTotal)!=null) port.push('Inmobusqueda'); if(/miguezpropiedades/.test(p.link||'')||p.codigo) port.push('nuestra web');
   if(port.length) l.push(`Publicada en ${port.length>1? port.slice(0,-1).join(', ')+' y '+port[port.length-1] : port[0]}.`);
-  const c=z(m.cWeb)+z(m.cWa)+z(m.cTel)+z(m.cOtros)+z(m.cIb); if(c) l.push(`Respondimos ${c===1?'la consulta recibida':`las ${c} consultas recibidas`}.`);
+  const c=consTotal(m); if(c) l.push(`Respondimos ${c===1?'la consulta recibida':`las ${c} consultas recibidas`}.`);
   const env=z(m.envios)+z(m.enviosWa); if(env) l.push(`Enviamos la ficha a <b>${env} interesado${env>1?'s':''}</b> (por email y WhatsApp).`);
-  if(m.pauta==='si'){ const det=[z(m.cOtros)?`${z(m.cOtros)} formulario${z(m.cOtros)>1?'s':''}`:'', z(m.cWaPauta)?`${z(m.cWaPauta)} conversacion${z(m.cWaPauta)>1?'es':''} por WhatsApp`:''].filter(Boolean).join(' y ');
+  if(m.pauta==='si'){ const det=[z(m.cOtros)?`${z(m.cOtros)} formulario${z(m.cOtros)>1?'s':''}`:'', waPauta(m)?`${waPauta(m)} conversacion${waPauta(m)>1?'es':''} por WhatsApp`:''].filter(Boolean).join(' y ');
     l.push(`Hicimos una campaña paga en redes${n(m.inversionPauta)?` ($${fmt(n(m.inversionPauta))} invertidos)`:''}${det?`, que generó ${det}`:''}.`); }
   if(z(m.visitas)) l.push(`Coordinamos y realizamos <b>${z(m.visitas)} visita${z(m.visitas)>1?'s':''}</b>.`);
   const prev=hist.filter(h=>h.mes<m.mes).slice(-1)[0]; if(prev && n(prev.precio) && n(m.precio) && n(m.precio)!==n(prev.precio)) l.push(`${n(m.precio)<n(prev.precio)?'Ajustamos':'Actualizamos'} el precio de ${usd(n(prev.precio))} a ${usd(n(m.precio))}.`);
@@ -427,7 +432,7 @@ function loHecho(p, m, hist){
 
 /* Contexto histórico de la propiedad: lo que un buen tasador mira antes de opinar */
 function contexto(p, m, hist, vZp, prom){
-  const cons = h => z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros)+z(h.cIb);
+  const cons = h => consTotal(h);
   const hs = hist.filter(h=>h.mes<m.mes).concat([m]).sort((a,b)=>a.mes.localeCompare(b.mes));
   let mesesSinConsultas=0; for(let i=hs.length-1;i>=0;i--){ if(cons(hs[i])===0) mesesSinConsultas++; else break; }
   const desdeSinConsultas = mesesSinConsultas ? hs[hs.length-mesesSinConsultas].mes : null;
@@ -462,7 +467,7 @@ function precioObjetivo(precio, p, ctx){
 function analizar(p, m, hist){
   CUR = p.moneda==='ARS' ? 'ARS' : 'USD';
   const esAlq = p.operacion==='Alquiler';
-  const consultas = z(m.cWeb)+z(m.cWa)+z(m.cTel)+z(m.cOtros)+z(m.cIb);
+  const consultas = consTotal(m);
   const vistas = n(m.vistas);
   const precio = n(m.precio) ?? n(p.precio);
   const hasta = new Date(Math.min(finDeMes(m.mes), new Date()));
@@ -474,7 +479,7 @@ function analizar(p, m, hist){
   const difMerc = (pm2 && ref) ? (pm2/ref - 1)*100 : null;
   const hasta_ = hist.filter(h=>h.mes<=m.mes);
   const prev = hist.filter(h=>h.mes<m.mes).slice(-1)[0] || null;
-  const consultasDe = h => z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros)+z(h.cIb);
+  const consultasDe = h => consTotal(h);
   const tot = {
     vistas: hasta_.reduce((s,h)=>s+z(h.vistas),0),
     consultas: hasta_.reduce((s,h)=>s+consultasDe(h),0),
@@ -529,7 +534,7 @@ function analizar(p, m, hist){
   const pts=[];
   const mesTxt = nombreMes(m.mes);
   if(vistas!=null) pts.push(`En ${mesTxt} el aviso tuvo <b>${fmt(vistas)} vistas</b>${varV!=null?` (${varV>=0?'+':''}${pct(varV)} vs. el mes anterior)`:''}. Desde que se publicó acumula ${fmt(tot.vistas)}.`);
-  const desg=[]; if(z(m.cWeb)) desg.push(`${m.cWeb} por web/portales`); if(z(m.cIb)) desg.push(`${m.cIb} por Inmobusqueda`); if(z(m.cWa)) desg.push(`${m.cWa} por WhatsApp`); if(z(m.cTel)) desg.push(`${m.cTel} telefónicas`); if(z(m.cOtros)) desg.push(`${m.cOtros} ${m.pauta==='si'?'por el formulario de la pauta en Meta':'por otros medios'}`);
+  const desg=[]; { const waDir=Math.max(0,z(m.cWa)-z(m.cWaPauta)); if(z(m.cWeb)) desg.push(`${m.cWeb} por Tokko/Zonaprop`); if(z(m.cIb)) desg.push(`${m.cIb} por Inmobusqueda`); if(waDir) desg.push(`${waDir} por WhatsApp`); if(z(m.cTel)) desg.push(`${m.cTel} telefónicas`); if(waPauta(m)) desg.push(`${waPauta(m)} por WhatsApp desde el anuncio`); if(z(m.cOtros)) desg.push(`${m.cOtros} ${m.pauta==='si'?'por el formulario de la pauta':'por otros medios'}`); }
   { const cp=consPauta(m), co=consOrg(m);
     pts.push(consultas ? `Recibimos <b>${consultas} consulta${consultas>1?'s':''}</b>${cp?`: <b>${co}</b> por portales y WhatsApp y <b>${cp}</b> por la pauta en redes`:''} (${desg.join(', ')})${varC!=null?`, ${varC>=0?'un '+pct(varC)+' más':'un '+pct(-varC)+' menos'} que el mes anterior`:''}.` : `Este mes <b>no recibimos consultas</b>.`); }
   if(tasaC!=null && vistas) pts.push(`De cada 100 personas que vieron el aviso, ${(Math.round(tasaC*10)/10).toLocaleString('es-AR')} consultaron${tasaC<UMBRAL.minTasaConsulta?' — es bajo: la ven, pero no la eligen para consultar':''}.`);
@@ -566,7 +571,7 @@ function analizarTri(p, m, hist, completo){
   const a=analizar(p,m,hist);
   const desde=completo ? (mesPub(p,hist)||mesMenos(m.mes,2)) : mesMenos(m.mes,2);
   const meses=hist.filter(h=>h.mes>=desde && h.mes<=m.mes);
-  const cons=h=>z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros)+z(h.cIb);
+  const cons=h=>consTotal(h);
   const sum=f=>meses.reduce((s,h)=>s+f(h),0);
   const t={ vistas:sum(h=>z(h.vistas)), consultas:sum(cons), visitas:sum(h=>z(h.visitas)), ofertas:sum(h=>z(h.ofertas)), envios:sum(h=>z(h.envios)+z(h.enviosWa)), n:meses.length };
   const c0=meses.length?cons(meses[0]):0, c1=meses.length?cons(meses[meses.length-1]):0;
@@ -1096,7 +1101,7 @@ function grafico(hist, hastaMes){
   const datosG = hist.filter(h=>h.mes<=hastaMes).slice(-6);
   if(datosG.length<2) return '';
   const W=704, H=170, padL=28, padB=34, padT=12, iw=W-padL-8, ih=H-padB-padT;
-  const val = h=>({c: z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros)+z(h.cIb), v: z(h.visitas)});
+  const val = h=>({c: consTotal(h), v: z(h.visitas)});
   const max = Math.max(4, ...datosG.map(h=>Math.max(val(h).c,val(h).v)));
   const paso = Math.ceil(max/4); const top = paso*4;
   const gw = iw/datosG.length, bw = Math.min(26, gw/4);
@@ -1147,7 +1152,7 @@ function renderInforme(){
       <div class="kpi2"><div class="l">Visitas (${lbl})</div><div class="v">${a.t.visitas}</div><div class="t">${C?(a.t.visitas/Math.max(1,a.t.n)).toLocaleString('es-AR',{maximumFractionDigits:1})+' por mes':a.tot.visitas+' desde la publicación'}</div></div>
       <div class="kpi2"><div class="l">Ofertas (${lbl})</div><div class="v">${a.t.ofertas}</div><div class="t">${C?'':a.tot.ofertas+' desde la publicación'}</div></div>
     </div>
-    <div class="inf-sec"><h5>Mes a mes</h5><table><thead><tr><th>Mes</th><th class="n">Precio</th><th>Pauta</th><th class="n">Vistas</th><th class="n">Consultas<br><span style="font-weight:400">portales y WhatsApp</span></th><th class="n">Consultas<br><span style="font-weight:400">pauta</span></th><th class="n">Total</th><th class="n">Visitas</th><th class="n">Ofertas</th></tr></thead><tbody>${a.meses.map(h=>`<tr><td>${nombreMes(h.mes)}</td><td class="n">${n(h.precio)?usd(n(h.precio)):'–'}</td><td>${h.pauta==='si'?'Sí':'No'}</td><td class="n">${fmt(n(h.vistas))}</td><td class="n">${consOrg(h)}${h.mes<DESDE.wa?'*':''}</td><td class="n">${consPauta(h)}</td><td class="n">${z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros)+z(h.cIb)}</td><td class="n">${h.mes<DESDE.visitas&&!z(h.visitas)?'<span class="muted">sin registro</span>':z(h.visitas)}</td><td class="n">${z(h.ofertas)}</td></tr>`).join('')}</tbody></table>${a.meses.some(h=>h.mes<DESDE.wa)?'<div class="ayuda" style="margin-top:4px">* Sin las consultas de WhatsApp, que se registran desde noviembre de 2026.</div>':''}</div>` : `
+    <div class="inf-sec"><h5>Mes a mes</h5><table><thead><tr><th>Mes</th><th class="n">Precio</th><th>Pauta</th><th class="n">Vistas</th><th class="n">Consultas<br><span style="font-weight:400">portales y WhatsApp</span></th><th class="n">Consultas<br><span style="font-weight:400">pauta</span></th><th class="n">Total</th><th class="n">Visitas</th><th class="n">Ofertas</th></tr></thead><tbody>${a.meses.map(h=>`<tr><td>${nombreMes(h.mes)}</td><td class="n">${n(h.precio)?usd(n(h.precio)):'–'}</td><td>${h.pauta==='si'?'Sí':'No'}</td><td class="n">${fmt(n(h.vistas))}</td><td class="n">${consOrg(h)}${h.mes<DESDE.wa?'*':''}</td><td class="n">${consPauta(h)}</td><td class="n">${consTotal(h)}</td><td class="n">${h.mes<DESDE.visitas&&!z(h.visitas)?'<span class="muted">sin registro</span>':z(h.visitas)}</td><td class="n">${z(h.ofertas)}</td></tr>`).join('')}</tbody></table>${a.meses.some(h=>h.mes<DESDE.wa)?'<div class="ayuda" style="margin-top:4px">* Sin las consultas de WhatsApp, que se registran desde noviembre de 2026.</div>':''}</div>` : `
     <div class="kpis4">
       <div class="kpi2"><div class="l">Vistas del aviso</div><div class="v">${fmt(a.vistas)}</div><div class="t">${fmt(a.tot.vistas)} en total</div>${flecha(a.varV)}</div>
       <div class="kpi2"><div class="l">Consultas</div><div class="v">${a.consultas}</div><div class="t">${consPauta(m)?`${consOrg(m)} portales y WhatsApp · ${consPauta(m)} pauta`:`${a.tot.consultas} en total`}</div>${flecha(a.varC)}</div>
