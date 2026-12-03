@@ -537,8 +537,9 @@ function analizar(p, m, hist){
     else if(z(m.ofertas)>0) rec='negociar';
     else if(ctx.nueva && consultas<ALQ.minConsultas) rec='mantener-alerta';      // recién publicada: todavía no se puede leer
     else if(consultas<ALQ.minConsultas && vistasBajas && !ctx.pautaReciente) rec='pauta';
+    else if(consultas<ALQ.minConsultas && z(m.visitas)>0) rec='mantener-alerta';           // pocas consultas pero hubo visita: medir un mes más
     else if(consultas<ALQ.minConsultas){ rec='bajar'; sug=redondear(precio*(ctx.bajasSinEfecto?0.90:0.93)); }
-    else if(z(m.visitas)===0) rec='presentacion';
+    else if(z(m.visitas)===0 && ctx.vis2===0) rec='presentacion';                         // consultan y en dos meses nadie visitó
     else rec='mantener';
     if(sug!=null && sug>=precio) sug=redondear(precio*0.95);
   }
