@@ -538,7 +538,9 @@ function analizar(p, m, hist){
 
   // --- Decisión ---
   let rec='mantener', sug=null;
+  const noPublicada = fechaPubEf(p) && fechaPubEf(p) > finDeMes(m.mes).toISOString().slice(0,10);   // se (re)publicó después de este mes
   if(m.reservada){ rec='reservada'; }
+  else if(noPublicada){ rec='mantener-alerta'; }
   else if(esAlq){
     // Alquiler (criterio de Miguez): manda la cantidad de consultas; después, cuántas visitas.
     // Pocas consultas = valor alto. La pauta no se recomienda sola: sirve para potenciar una propiedad que ya tiene vistas orgánicas.
@@ -599,6 +601,7 @@ function analizar(p, m, hist){
   if(ctx.bajas.length) pts.push(`El precio ya se ajustó ${ctx.bajas.length===1?'una vez':ctx.bajas.length+' veces'} (${ctx.bajas.map(b=>`${mesCorto(b.mes)}: ${usd(b.de)} → ${usd(b.a)}`).join('; ')}), un ${pct(ctx.pctBajado)} desde la publicación${ctx.bajasSinEfecto?', y la respuesta no cambió':''}.`);
   if(ctx.pautas.length && !(ctx.pautas.length===1 && ctx.pautas[0].mes===m.mes)) pts.push(`Tuvo pauta en Meta en ${ctx.pautas.map(h=>MESES[+h.mes.slice(5)-1]).join(', ')}: ${ctx.pautaConsultas} consultas y ${ctx.pautaVisitas} visita${ctx.pautaVisitas===1?'':'s'} en esos meses.`);
 
+  ctx.noPublicada = noPublicada;
   return {consultas, vistas, precio, dias, tasaC, tasaV, pm2, ref, difMerc, tot, prev, varC, varV, rec, sug, pts, ctx};
 }
 
@@ -692,6 +695,7 @@ function textoReco(rec, a, p, m){
       return `El aviso está llegando a poca gente y por eso todavía hay pocas consultas. Antes de tocar el valor, te recomendamos sumar pauta paga en redes durante el próximo mes y volver a medir en 30 días.`;
     case 'presentacion': return `La propiedad genera consultas pero no se están concretando visitas. Te proponemos renovar fotos y descripción del aviso, y revisar con vos los requisitos que estamos pidiendo. Si en 30 días no mejora, vamos a revisar el valor.`;
     case 'mantener-alerta': if(c.recienAjustado) return `Ya ajustamos el valor de ${usd(c.recienAjustado.de)} a ${usd(c.recienAjustado.a)} mensuales. Recomendamos sostenerlo y medir el mes que viene cómo responden las consultas y las visitas.`;
+      if(c.noPublicada) return `La propiedad volvió a publicarse el ${fechaPubTxt(p)}: en este período no estuvo publicada, así que todavía no hay datos para analizar el valor. Lo medimos en el próximo informe.`;
       if(!a.precio || a.precio<100) return `Falta cargar el valor publicado del alquiler para poder analizarlo. Con los datos del mes: ${a.consultas} consulta${a.consultas===1?'':'s'} y ${z(m.visitas)} visita${z(m.visitas)===1?'':'s'}.`;
       return (a.dias!=null && a.dias<45)
       ? `La propiedad lleva ${a.dias} días publicada: todavía es pronto para sacar conclusiones. Recomendamos sostener el valor y volver a medir el mes que viene.`
@@ -720,6 +724,7 @@ function textoReco(rec, a, p, m){
       if(c.vistasBajas) return `Aun con pauta, el aviso llega a poca gente: en los listados no se elige para entrar. Te proponemos renovar fotos (portada), título y descripción, y si hace falta un video corto. Si en 30 días no mejora, vamos a revisar el precio.`;
       return `La propiedad genera consultas (${c.cons2} en los últimos dos meses) pero no se están concretando visitas. Te proponemos renovar fotos y video, y completar la información del aviso (metros, estado, lo que incluye) para que llegue a la visita quien realmente está interesado. Si en 30 días no mejora, vamos a revisar el precio.`;
     case 'mantener-alerta':
+      if(c.noPublicada) return `La propiedad volvió a publicarse el ${fechaPubTxt(p)}: en este período no estuvo publicada, así que todavía no hay datos para analizar el precio. La medimos en el próximo informe.`;
       if(c.recienAjustado) return `Ya ajustamos el precio de ${usd(c.recienAjustado.de)} a ${usd(c.recienAjustado.a)}. Recomendamos sostener el nuevo valor y medir el mes que viene cómo responden las consultas y las visitas.`;
       if(!a.precio || a.precio<100) return `Falta cargar el precio publicado de la propiedad para poder analizar el valor. Con los datos del mes: ${a.consultas} consulta${a.consultas===1?'':'s'} y ${z(m.visitas)} visita${z(m.visitas)===1?'':'s'}.`;
       if(a.dias!=null && a.dias<45) return `La propiedad lleva ${a.dias} días publicada: todavía es pronto para sacar conclusiones${a.consultas>=10&&!z(m.visitas)?`, aunque es una señal a seguir que ya hubo ${a.consultas} consultas y ninguna visita${m.devoluciones?` (${esc(m.devoluciones.trim()).toLowerCase()})`:''}`:''}. Recomendamos sostener el precio y volver a medir el mes que viene con un mes completo de datos.`;
