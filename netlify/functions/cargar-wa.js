@@ -1,5 +1,6 @@
 // Carga consultas de WhatsApp leídas desde WhatsApp Web (revisión semanal de los lunes).
-// Recibe POST { mensajes: [{ contacto, texto, fecha: 'YYYY-MM-DD', mia: true|false }] }
+// Recibe POST { mensajes: [{ contacto, texto, fecha: 'YYYY-MM-DD', mia: true|false, anuncio: true|false }] }
+// - anuncio: true si el chat empezó desde un anuncio de Meta (pauta): se cuenta aparte como consulta de pauta.
 // - contacto: nombre o número del chat (se guarda cifrado, nunca el texto).
 // - mia: true si el mensaje lo mandó la inmobiliaria (si trae link/código cuenta como ficha enviada).
 // Usa la misma lógica que wa-webhook.js y guarda en "waConsultas"; después hay que correr sync-whatsapp.
@@ -50,18 +51,20 @@ exports.handler = async (event) => {
       for (const prop of ids) {
         const p = props.find(x => x.id === prop) || {};
         const k = `${prop} ${p.direccion || ''} (${mes})`;
-        res[k] = res[k] || { consultas: new Set(), fichas: new Set() };
+        res[k] = res[k] || { consultas: new Set(), fichas: new Set(), anuncio: new Set() };
         const c = cifrar(m.contacto);
         res[k].consultas.add(c);
         if (ficha) res[k].fichas.add(c);
+        if (m.anuncio) res[k].anuncio.add(c);
         if (soloProbar) continue;
         const datos = { prop, mes, visto: admin.firestore.FieldValue.serverTimestamp(), origen: 'web' };
         if (ficha) datos.ficha = true;
+        if (m.anuncio) datos.anuncio = true;
         escrituras.push(db.collection('waConsultas').doc(`${c}_${prop}_${mes}`).set(datos, { merge: true }));
       }
     }
     await Promise.all(escrituras);
-    const resumen = Object.fromEntries(Object.entries(res).map(([k, v]) => [k, { consultas: v.consultas.size, fichas: v.fichas.size }]));
+    const resumen = Object.fromEntries(Object.entries(res).map(([k, v]) => [k, { consultas: v.consultas.size, fichas: v.fichas.size, deAnuncio: v.anuncio.size }]));
     return { statusCode: 200, body: JSON.stringify({ ok: true, guardadas: escrituras.length, resumen, sinPropiedad: sinProp.slice(0, 30) }) };
   } catch (err) {
     return { statusCode: 500, body: JSON.stringify({ error: err.message }) };

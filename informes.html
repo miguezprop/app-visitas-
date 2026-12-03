@@ -200,7 +200,6 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
           <div><label>Moneda</label><select name="moneda"><option value="USD">USD</option><option value="ARS">$ (pesos)</option></select></div>
           <div><label>Precio publicado *</label><input name="precio" type="number" min="0" step="500" required></div>
           <div><label>m² cubiertos</label><input name="m2" type="number" min="0" step="1"></div>
-          <div class="ancho"><label>Valor de referencia de la zona (USD/m²)</label><input name="valorM2Mercado" type="number" min="0" step="10"><div class="ayuda">Promedio de comparables o de la tasación. Opcional, pero con este dato el informe puede decir si el precio está alto.</div></div>
           <div><label>Propietario</label><input name="propietario"></div>
           <div><label>WhatsApp propietario</label><input name="telPropietario" placeholder="221 555-1234"></div>
           <div class="ancho fila" style="margin-top:4px">
@@ -407,6 +406,25 @@ const RECOS = {
   'reservada':       {titulo:'Propiedad reservada', color:'verde', icono:'★'},
 };
 
+/* Desde cuándo hay registro de cada dato (para no mostrar 0 cuando en realidad no había registro) */
+const DESDE = { visitas:'2026-10', wa:'2026-11' };
+const NOTA_DATOS = 'Las visitas se registran desde octubre de 2026 y las consultas de WhatsApp desde noviembre de 2026, cuando empezamos a medir con este informe.';
+const consPauta = h => z(h.cOtros) + z(h.cWaPauta);                         // formularios de Meta + WhatsApp que empezó desde un anuncio
+const consOrg = h => Math.max(0, z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros)+z(h.cIb) - consPauta(h)); // portales, web y WhatsApp directo
+/* Lo que hizo la inmobiliaria en el mes, con datos que ya están cargados */
+function loHecho(p, m, hist){
+  const l=[];
+  const port=[]; if(n(m.vistasZp)!=null||m.zpAuto) port.push('Zonaprop'); if(p.codigoIb||n(m.vistasIb)!=null||n(m.vistasIbTotal)!=null) port.push('Inmobusqueda'); if(/miguezpropiedades/.test(p.link||'')||p.codigo) port.push('nuestra web');
+  if(port.length) l.push(`Publicada en ${port.length>1? port.slice(0,-1).join(', ')+' y '+port[port.length-1] : port[0]}.`);
+  const c=z(m.cWeb)+z(m.cWa)+z(m.cTel)+z(m.cOtros)+z(m.cIb); if(c) l.push(`Respondimos ${c===1?'la consulta recibida':`las ${c} consultas recibidas`}.`);
+  const env=z(m.envios)+z(m.enviosWa); if(env) l.push(`Enviamos la ficha a <b>${env} interesado${env>1?'s':''}</b> (por email y WhatsApp).`);
+  if(m.pauta==='si'){ const det=[z(m.cOtros)?`${z(m.cOtros)} formulario${z(m.cOtros)>1?'s':''}`:'', z(m.cWaPauta)?`${z(m.cWaPauta)} conversacion${z(m.cWaPauta)>1?'es':''} por WhatsApp`:''].filter(Boolean).join(' y ');
+    l.push(`Hicimos una campaña paga en redes${n(m.inversionPauta)?` ($${fmt(n(m.inversionPauta))} invertidos)`:''}${det?`, que generó ${det}`:''}.`); }
+  if(z(m.visitas)) l.push(`Coordinamos y realizamos <b>${z(m.visitas)} visita${z(m.visitas)>1?'s':''}</b>.`);
+  const prev=hist.filter(h=>h.mes<m.mes).slice(-1)[0]; if(prev && n(prev.precio) && n(m.precio) && n(m.precio)!==n(prev.precio)) l.push(`${n(m.precio)<n(prev.precio)?'Ajustamos':'Actualizamos'} el precio de ${usd(n(prev.precio))} a ${usd(n(m.precio))}.`);
+  return l;
+}
+
 /* Contexto histórico de la propiedad: lo que un buen tasador mira antes de opinar */
 function contexto(p, m, hist, vZp, prom){
   const cons = h => z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros)+z(h.cIb);
@@ -452,7 +470,7 @@ function analizar(p, m, hist){
   const tasaC = vistas ? consultas/vistas*100 : null;
   const tasaV = consultas ? z(m.visitas)/consultas*100 : null;
   const pm2 = (n(p.m2) && precio) ? precio/n(p.m2) : null;
-  const ref = n(p.valorM2Mercado);
+  const ref = null; // sin valor de referencia de zona: la lectura sale de cómo responde el mercado
   const difMerc = (pm2 && ref) ? (pm2/ref - 1)*100 : null;
   const hasta_ = hist.filter(h=>h.mes<=m.mes);
   const prev = hist.filter(h=>h.mes<m.mes).slice(-1)[0] || null;
@@ -512,7 +530,8 @@ function analizar(p, m, hist){
   const mesTxt = nombreMes(m.mes);
   if(vistas!=null) pts.push(`En ${mesTxt} el aviso tuvo <b>${fmt(vistas)} vistas</b>${varV!=null?` (${varV>=0?'+':''}${pct(varV)} vs. el mes anterior)`:''}. Desde que se publicó acumula ${fmt(tot.vistas)}.`);
   const desg=[]; if(z(m.cWeb)) desg.push(`${m.cWeb} por web/portales`); if(z(m.cIb)) desg.push(`${m.cIb} por Inmobusqueda`); if(z(m.cWa)) desg.push(`${m.cWa} por WhatsApp`); if(z(m.cTel)) desg.push(`${m.cTel} telefónicas`); if(z(m.cOtros)) desg.push(`${m.cOtros} ${m.pauta==='si'?'por el formulario de la pauta en Meta':'por otros medios'}`);
-  pts.push(consultas ? `Recibimos <b>${consultas} consulta${consultas>1?'s':''}</b> (${desg.join(', ')})${varC!=null?`, ${varC>=0?'un '+pct(varC)+' más':'un '+pct(-varC)+' menos'} que el mes anterior`:''}.` : `Este mes <b>no recibimos consultas</b>.`);
+  { const cp=consPauta(m), co=consOrg(m);
+    pts.push(consultas ? `Recibimos <b>${consultas} consulta${consultas>1?'s':''}</b>${cp?`: <b>${co}</b> por portales y WhatsApp y <b>${cp}</b> por la pauta en redes`:''} (${desg.join(', ')})${varC!=null?`, ${varC>=0?'un '+pct(varC)+' más':'un '+pct(-varC)+' menos'} que el mes anterior`:''}.` : `Este mes <b>no recibimos consultas</b>.`); }
   if(tasaC!=null && vistas) pts.push(`De cada 100 personas que vieron el aviso, ${(Math.round(tasaC*10)/10).toLocaleString('es-AR')} consultaron${tasaC<UMBRAL.minTasaConsulta?' — es bajo: la ven, pero no la eligen para consultar':''}.`);
   pts.push(z(m.visitas) ? `Se hicieron <b>${m.visitas} visita${m.visitas>1?'s':''}</b> a la propiedad (${fmt(tot.visitas)} en total).` : `No se concretaron visitas este mes${tot.visitas?` (${fmt(tot.visitas)} en total desde la publicación)`:''}.`);
   if(z(m.ofertas)) pts.push(`Llegó <b>${m.ofertas} oferta${m.ofertas>1?'s':''}</b>${n(m.ofertaMax)?`; la mejor fue de ${usd(m.ofertaMax)} (${pct((n(m.ofertaMax)/precio-1)*-100)} por debajo del precio publicado)`:''}.`);
@@ -520,8 +539,6 @@ function analizar(p, m, hist){
   if(pm2 && p.operacion!=='Alquiler') pts.push(`El precio publicado equivale a <b>${usd(pm2)}/m²</b>${difMerc!=null?`, un ${pct(Math.abs(difMerc))} ${difMerc>=0?'por encima':'por debajo'} del valor de referencia de la zona (${usd(ref)}/m²)`:''}.`);
   if(m.reservada) pts.push(`<b>La propiedad se reservó${m.fechaReserva?` el ${m.fechaReserva.split('-').reverse().join('/')}`:''}</b>${z(m.visitas)?', luego de una de las visitas del mes':''}.`);
   if(dias!=null && !m.reservada) pts.push(`Lleva <b>${dias} días publicada</b> (desde el ${fechaPubTxt(p)}).`);
-  { const env=z(m.envios)+z(m.enviosWa); if(env) pts.push(`Enviamos la ficha a <b>${env} cliente${env>1?'s':''}</b> interesados (por email y WhatsApp).`); }
-  if(m.pauta==='si') pts.push(`Tuvo pauta paga durante el mes${n(m.inversionPauta)?` (inversión de $${fmt(m.inversionPauta)})`:''}.`);
   if(m.devoluciones && m.devoluciones.trim()) pts.push(`Lo que nos dijeron los interesados: ${esc(m.devoluciones.trim())}`);
   // Historia (lo que explica la recomendación)
   if(ctx.mesesSinConsultas>=2) pts.push(`Desde ${nombreMes(ctx.desdeSinConsultas)} (${ctx.mesesSinConsultas} meses) <b>no ingresaron consultas</b>${!vistasBajas&&vistas!=null?', aunque el aviso se sigue viendo':''}.`);
@@ -748,7 +765,7 @@ $('#bNueva').onclick=()=>{ ACTUAL={id:nuevoId(), _nueva:true}; HIST=[]; llenarFo
 
 function llenarFormProp(p){
   const f=$('#fProp');
-  ['link','direccion','barrio','codigo','fechaPublicacion','precio','m2','valorM2Mercado','propietario','telPropietario'].forEach(k=>f[k].value=p[k]??'');
+  ['link','direccion','barrio','codigo','fechaPublicacion','precio','m2','propietario','telPropietario'].forEach(k=>f[k].value=p[k]??'');
   f.tipo.value = p.tipo || 'Casa'; f.operacion.value = p.operacion || 'Venta'; f.moneda.value = p.moneda || 'USD';
   // Si la propiedad está en Tokko, la fecha de publicación sale de Tokko y no se edita a mano.
   const deTokko = !!(p.codigo && (p.origenTokko || p.fechaDeTokko || /^tk/.test(p.id||'')));
@@ -800,7 +817,7 @@ $('#fProp').onsubmit=async e=>{
   e.preventDefault();
   const f=e.target; const {id:_i, _nueva:_n, ...previo}=ACTUAL; const o={...previo};
   ['link','direccion','barrio','tipo','codigo','fechaPublicacion','propietario','telPropietario','operacion','moneda'].forEach(k=>o[k]=f[k].value.trim());
-  ['precio','m2','valorM2Mercado'].forEach(k=>o[k]=n(f[k].value));
+  ['precio','m2'].forEach(k=>o[k]=n(f[k].value)); if(ACTUAL.valorM2Mercado!=null) o.valorM2Mercado=ACTUAL.valorM2Mercado;
   o.actualizado = new Date().toISOString();
   try{ await datos.guardarProp(ACTUAL.id,o); }catch(err){ toast('No se pudo guardar. Probá de nuevo.'); return; }
   const id=ACTUAL.id; ACTUAL={id,...o};
@@ -1130,10 +1147,10 @@ function renderInforme(){
       <div class="kpi2"><div class="l">Visitas (${lbl})</div><div class="v">${a.t.visitas}</div><div class="t">${C?(a.t.visitas/Math.max(1,a.t.n)).toLocaleString('es-AR',{maximumFractionDigits:1})+' por mes':a.tot.visitas+' desde la publicación'}</div></div>
       <div class="kpi2"><div class="l">Ofertas (${lbl})</div><div class="v">${a.t.ofertas}</div><div class="t">${C?'':a.tot.ofertas+' desde la publicación'}</div></div>
     </div>
-    <div class="inf-sec"><h5>Mes a mes</h5><table><thead><tr><th>Mes</th><th class="n">Precio</th><th>Pauta</th><th class="n">Vistas</th><th class="n">Consultas</th><th class="n">Visitas</th><th class="n">Ofertas</th></tr></thead><tbody>${a.meses.map(h=>`<tr><td>${nombreMes(h.mes)}</td><td class="n">${n(h.precio)?usd(n(h.precio)):'–'}</td><td>${h.pauta==='si'?'Sí':'No'}</td><td class="n">${fmt(n(h.vistas))}</td><td class="n">${z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros)+z(h.cIb)}</td><td class="n">${z(h.visitas)}</td><td class="n">${z(h.ofertas)}</td></tr>`).join('')}</tbody></table></div>` : `
+    <div class="inf-sec"><h5>Mes a mes</h5><table><thead><tr><th>Mes</th><th class="n">Precio</th><th>Pauta</th><th class="n">Vistas</th><th class="n">Consultas<br><span style="font-weight:400">portales y WhatsApp</span></th><th class="n">Consultas<br><span style="font-weight:400">pauta</span></th><th class="n">Total</th><th class="n">Visitas</th><th class="n">Ofertas</th></tr></thead><tbody>${a.meses.map(h=>`<tr><td>${nombreMes(h.mes)}</td><td class="n">${n(h.precio)?usd(n(h.precio)):'–'}</td><td>${h.pauta==='si'?'Sí':'No'}</td><td class="n">${fmt(n(h.vistas))}</td><td class="n">${consOrg(h)}${h.mes<DESDE.wa?'*':''}</td><td class="n">${consPauta(h)}</td><td class="n">${z(h.cWeb)+z(h.cWa)+z(h.cTel)+z(h.cOtros)+z(h.cIb)}</td><td class="n">${h.mes<DESDE.visitas&&!z(h.visitas)?'<span class="muted">sin registro</span>':z(h.visitas)}</td><td class="n">${z(h.ofertas)}</td></tr>`).join('')}</tbody></table>${a.meses.some(h=>h.mes<DESDE.wa)?'<div class="ayuda" style="margin-top:4px">* Sin las consultas de WhatsApp, que se registran desde noviembre de 2026.</div>':''}</div>` : `
     <div class="kpis4">
       <div class="kpi2"><div class="l">Vistas del aviso</div><div class="v">${fmt(a.vistas)}</div><div class="t">${fmt(a.tot.vistas)} en total</div>${flecha(a.varV)}</div>
-      <div class="kpi2"><div class="l">Consultas</div><div class="v">${a.consultas}</div><div class="t">${a.tot.consultas} en total</div>${flecha(a.varC)}</div>
+      <div class="kpi2"><div class="l">Consultas</div><div class="v">${a.consultas}</div><div class="t">${consPauta(m)?`${consOrg(m)} portales y WhatsApp · ${consPauta(m)} pauta`:`${a.tot.consultas} en total`}</div>${flecha(a.varC)}</div>
       <div class="kpi2"><div class="l">Visitas realizadas</div><div class="v">${z(m.visitas)}</div><div class="t">${a.tot.visitas} en total</div></div>
       <div class="kpi2"><div class="l">Ofertas</div><div class="v">${z(m.ofertas)}</div><div class="t">${a.tot.ofertas} en total</div></div>
     </div>
@@ -1150,9 +1167,11 @@ function renderInforme(){
     </div>`}
     ${g?`<div class="inf-sec"><h5>Evolución mensual</h5><div class="leyenda"><span><i style="background:#C8102E"></i>Consultas</span><span><i style="background:#2F6DB5"></i>Visitas</span></div>${g}</div>`:''}
     <div class="inf-sec"><h5>${C?'Análisis desde la publicación':T?'Análisis del trimestre':'Análisis del mes'}</h5><ul class="puntos">${a.pts.map(x=>`<li>${x}</li>`).join('')}</ul></div>
+    ${(()=>{ const lh=loHecho(p,m,HIST); return lh.length?`<div class="inf-sec"><h5>Lo que hicimos en ${MESES[+m.mes.slice(5)-1]}</h5><ul class="puntos">${lh.map(x=>`<li>${x}</li>`).join('')}</ul></div>`:''; })()}
     <div class="inf-sec"><h5>Próximos pasos</h5>
       <div class="reco ${r.color}"><div class="rt">${r.icono} ${r.titulo}${m[K.rec]==='bajar'&&m[K.sug]?` · ${usd(m[K.sug])}`:''}</div><div class="rx">${esc(m[K.tx])}</div></div>
     </div>
+    <div class="ayuda" style="margin-top:14px">${NOTA_DATOS}</div>
   </div>
   <div class="inf-pie">
     <div><b>Miguez Propiedades</b><br>Calle 46 n°853 8°A, La Plata<br>Tel.: 221 314-2651</div>
@@ -1181,7 +1200,7 @@ function mensajeWa(p,m,a){
     `✅ Próximos pasos: ${r.titulo}${m[K.rec]==='bajar'&&m[K.sug]?' a '+usd(m[K.sug]):''}.\n${m[K.tx]}\n\n`+
     `Te adjunto el informe completo. Cuando quieras lo charlamos.\nMiguez Propiedades`;
   return `Hola${nom?' '+nom:''}! ¿Cómo estás? Te comparto el informe de actividad de ${nombreMes(m.mes)} de tu propiedad en ${p.direccion}.\n\n`+
-  `📊 Resumen del mes:\n• ${fmt(a.vistas)} vistas del aviso\n• ${a.consultas} consultas\n• ${z(m.visitas)} visitas${p.operacion==='Alquiler'?'':'\n• '+z(m.ofertas)+' ofertas'}\n\n`+
+  `📊 Resumen del mes:\n• ${fmt(a.vistas)} vistas del aviso\n• ${a.consultas} consultas${consPauta(m)?` (${consOrg(m)} por portales y WhatsApp, ${consPauta(m)} por la pauta)`:''}\n• ${z(m.visitas)} visitas${p.operacion==='Alquiler'?'':'\n• '+z(m.ofertas)+' ofertas'}\n\n`+
   `✅ Próximos pasos: ${r.titulo}${m[K.rec]==='bajar'&&m[K.sug]?' a '+usd(m[K.sug]):''}.\n${m[K.tx]}\n\n`+
   `Te adjunto el informe completo. Cuando quieras lo charlamos.\nMiguez Propiedades`;
 }

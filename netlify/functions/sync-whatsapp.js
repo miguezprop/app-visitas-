@@ -1,5 +1,6 @@
 // Pasa a los informes las consultas de WhatsApp del mes que juntó wa-webhook.js
 // (cada contacto cuenta una vez por propiedad por mes). Se guarda en "cWa".
+// En "cWaPauta" guarda cuántas de esas consultas empezaron desde un anuncio de Meta (están incluidas en cWa).
 // También guarda en "enviosWa" cuántas personas recibieron la ficha por WhatsApp desde el celular.
 // Si alguien ya había cargado las consultas de WhatsApp a mano con otro número, no se pisa:
 // queda en "cWaApp" para comparar.
@@ -23,20 +24,21 @@ function mesAnterior() {
 async function sincronizar(mes) {
   const db = admin.firestore();
   const snap = await db.collection('waConsultas').where('mes', '==', mes).get();
-  const porProp = {}, fichas = {};
-  snap.forEach(d => { const x = d.data(); if (!x.prop) return; porProp[x.prop] = (porProp[x.prop] || 0) + 1; if (x.ficha) fichas[x.prop] = (fichas[x.prop] || 0) + 1; });
+  const porProp = {}, fichas = {}, deAnuncio = {};
+  snap.forEach(d => { const x = d.data(); if (!x.prop) return; porProp[x.prop] = (porProp[x.prop] || 0) + 1; if (x.ficha) fichas[x.prop] = (fichas[x.prop] || 0) + 1; if (x.anuncio) deAnuncio[x.prop] = (deAnuncio[x.prop] || 0) + 1; });
 
   const props = (await db.collection(COL).get()).docs.map(d => d.id);
   let actualizadas = 0;
   for (const id of props) {
     const cant = porProp[id] || 0;
     const env = fichas[id] || 0;
+    const pau = deAnuncio[id] || 0;
     const ref = db.collection(COL).doc(id).collection('meses').doc(mes);
     const doc = await ref.get();
     const ex = doc.exists ? doc.data() : null;
     if (!ex && !cant) continue;
-    if (ex && ex.cWaApp === cant && (!ex.waAuto || ex.cWa === cant) && (ex.enviosWa || 0) === env) continue;
-    const cambios = { mes, cWaApp: cant, enviosWa: env };
+    if (ex && ex.cWaApp === cant && (!ex.waAuto || ex.cWa === cant) && (ex.enviosWa || 0) === env && (ex.cWaPauta || 0) === pau) continue;
+    const cambios = { mes, cWaApp: cant, enviosWa: env, cWaPauta: pau };
     const aMano = ex && ex.cWa != null && !ex.waAuto && ex.cWa !== cant;
     if (!aMano) { cambios.cWa = cant; cambios.waAuto = true; }
     if (!aMano && ex && ex.rec && !ex.textoEditado && ex.cWa !== cant) cambios.rec = admin.firestore.FieldValue.delete();
