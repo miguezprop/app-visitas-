@@ -659,7 +659,8 @@ function textoReco(rec, a, p, m){
       return (a.dias!=null && a.dias<45)
       ? `La propiedad lleva ${a.dias} días publicada: todavía es pronto para sacar conclusiones. Recomendamos sostener el valor y volver a medir el mes que viene.`
       : `Hay movimiento (consultas y visitas), pero todavía sin reserva. Recomendamos sostener el valor 30 días más; si en el próximo informe no aparece un interesado firme, conviene revisarlo.`;
-    default: return z(m.visitas)>=ALQ.muchasVisitas
+    default: if(c.recienAjustado) return `Ya ajustamos el valor de ${usd(c.recienAjustado.de)} a ${usd(c.recienAjustado.a)} mensuales. Recomendamos sostenerlo y medir el mes que viene cómo responden las consultas y las visitas.`;
+      return z(m.visitas)>=ALQ.muchasVisitas
       ? `La propiedad está respondiendo muy bien: tuvo ${a.consultas} consultas y ${z(m.visitas)} visitas en el mes, señal de que el valor está bien ubicado. Recomendamos mantenerlo y seguir mostrando hasta concretar.`
       : `El valor está bien ubicado: la propiedad recibe consultas (${a.consultas} en el mes) y se están concretando visitas. Recomendamos mantener el valor y seguir mostrándola.`;
   }
@@ -683,7 +684,8 @@ function textoReco(rec, a, p, m){
       if(!a.precio || a.precio<100) return `Falta cargar el precio publicado de la propiedad para poder analizar el valor. Con los datos del mes: ${a.consultas} consulta${a.consultas===1?'':'s'} y ${z(m.visitas)} visita${z(m.visitas)===1?'':'s'}.`;
       if(a.dias!=null && a.dias<45) return `La propiedad lleva ${a.dias} días publicada: todavía es pronto para sacar conclusiones${a.consultas>=10&&!z(m.visitas)?`, aunque es una señal a seguir que ya hubo ${a.consultas} consultas y ninguna visita${m.devoluciones?` (${esc(m.devoluciones.trim()).toLowerCase()})`:''}`:''}. Recomendamos sostener el precio y volver a medir el mes que viene con un mes completo de datos.`;
       return `Hay movimiento (consultas y visitas), pero todavía sin ofertas. Recomendamos sostener el precio 30 días más; si en el próximo informe no aparece una oferta, conviene revisar el valor.`;
-    default: return `La propiedad viene respondiendo bien: hay consultas y visitas en línea con lo esperable. Recomendamos mantener el precio y la estrategia actual, y seguir midiendo mes a mes.`;
+    default: if(c.recienAjustado) return `Ya ajustamos el precio de ${usd(c.recienAjustado.de)} a ${usd(c.recienAjustado.a)}. Con el movimiento que viene teniendo (${a.consultas} consulta${a.consultas===1?'':'s'} y ${z(m.visitas)} visita${z(m.visitas)===1?'':'s'} en el mes), recomendamos sostener el nuevo valor y medir el mes que viene cómo responde.`;
+      return `La propiedad viene respondiendo bien: hay consultas y visitas en línea con lo esperable. Recomendamos mantener el precio y la estrategia actual, y seguir midiendo mes a mes.`;
   } })();
   return (rec==='negociar')? _t : _t+extra;
 }
