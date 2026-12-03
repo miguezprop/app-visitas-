@@ -419,7 +419,9 @@ const NOTA_DATOS = 'Las visitas se registran desde octubre de 2026 y las consult
 // Consultas de pauta: formularios de Meta + conversaciones de WhatsApp que inició el anuncio.
 // Para WhatsApp se toma lo que informa Meta por anuncio (convPauta) o, si es mayor, los chats leídos que empezaron desde un anuncio (cWaPauta).
 const waPauta = h => Math.max(z(h.cWaPauta), z(h.convPauta));
-const consPauta = h => z(h.cOtros) + waPauta(h);
+// Meta a veces cuenta la misma persona como formulario y como conversación (anuncios de mensajes con formulario):
+// para no contar dos veces se toma el mayor de los dos.
+const consPauta = h => Math.max(z(h.cOtros), waPauta(h));
 // Consultas por portales y WhatsApp directo (sin las que vinieron de un anuncio)
 const consOrg = h => z(h.cWeb) + z(h.cIb) + z(h.cTel) + Math.max(0, z(h.cWa) - z(h.cWaPauta));
 const consTotal = h => consOrg(h) + consPauta(h);
