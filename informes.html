@@ -442,7 +442,7 @@ function loHecho(p, m, hist){
   if(z(m.visitas)) l.push(`Coordinamos y realizamos <b>${z(m.visitas)} visita${z(m.visitas)>1?'s':''}</b>.`);
   const prev=hist.filter(h=>h.mes<m.mes).slice(-1)[0]; if(prev && n(prev.precio) && n(m.precio) && n(m.precio)!==n(prev.precio)) l.push(`${n(m.precio)<n(prev.precio)?'Ajustamos':'Actualizamos'} el precio de ${usd(n(prev.precio))} a ${usd(n(m.precio))}.`);
   { const ult=hist.reduce((x,h)=>h.mes>x?h.mes:x, m.mes); if(m.mes>=ult && n(p.precio) && n(m.precio) && n(p.precio)<n(m.precio)) l.push(`Ajustamos el precio de ${usd(n(m.precio))} a ${usd(n(p.precio))}.`); }
-  for(const e of (p.historialPrecios||[])) if(e.fecha.slice(0,7)===m.mes && !l.some(x=>x.includes(usd(e.a)))) l.push(`${e.a<e.de?'Ajustamos':'Actualizamos'} el precio de ${usd(e.de)} a ${usd(e.a)} (${e.fecha.split('-').reverse().join('/')}).`);
+  for(const e of preciosValidos(p)) if(e.fecha.slice(0,7)===m.mes && !l.some(x=>x.includes(usd(e.a)))) l.push(`${e.a<e.de?'Ajustamos':'Actualizamos'} el precio de ${usd(e.de)} a ${usd(e.a)} (${e.fecha.split('-').reverse().join('/')}).`);
   return l;
 }
 
@@ -461,7 +461,7 @@ function contexto(p, m, hist, vZp, prom){
   const l2=hs.slice(-2), l3=hs.slice(-3);
   const sum=(arr,f)=>arr.reduce((s,h)=>s+f(h),0);
   const bajas=[]; { const conP=hs.filter(h=>n(h.precio)); for(let i=1;i<conP.length;i++){ const a=n(conP[i-1].precio), b=n(conP[i].precio); if(a&&b&&b<a) bajas.push({mes:conP[i].mes, de:a, a:b}); } }
-  for(const e of (p.historialPrecios||[])){ if(e.a<e.de && e.fecha.slice(0,7)<=m.mes && !bajas.some(b=>b.de===e.de&&b.a===e.a)) bajas.push({mes:e.fecha.slice(0,7), de:e.de, a:e.a, fecha:e.fecha}); }
+  for(const e of preciosValidos(p)){ if(e.a<e.de && e.fecha.slice(0,7)<=m.mes && !bajas.some(b=>b.de===e.de&&b.a===e.a)) bajas.push({mes:e.fecha.slice(0,7), de:e.de, a:e.a, fecha:e.fecha}); }
   bajas.sort((x,y)=>x.mes.localeCompare(y.mes));
   const pIni = bajas.length ? Math.max(...bajas.map(b=>b.de), n((hs.find(h=>n(h.precio))||{}).precio)||0) : (hs.length? n((hs.find(h=>n(h.precio))||{}).precio) : null), pAct = n(m.precio) ?? n(p.precio);
   const pctBajado = (pIni && pAct && pAct<pIni) ? (1-pAct/pIni)*100 : 0;
@@ -500,6 +500,8 @@ function precioObjetivo(precio, p, ctx){
 
 // Si la propiedad volvió a publicarse (por ejemplo, se vendió y el nuevo dueño la puso en alquiler),
 // los meses anteriores son de otra etapa y no entran en el análisis ni en los informes.
+// Cambios de precio válidos: de la misma operación (venta/alquiler) y sin errores de tipeo (cambios de más del 50%).
+function preciosValidos(p){ return (p && p.historialPrecios || []).filter(e=>{ const op=(e.operacion||p.operacion||'').toLowerCase(); return (!e.operacion || op.startsWith((p.operacion||'').toLowerCase().slice(0,5))) && e.de>0 && e.a>0 && e.a/e.de>0.5 && e.a/e.de<1.5 && e.a!==e.de; }); }
 function histVigente(p, hist){ const d=p && p.fechaRepublicacion ? p.fechaRepublicacion.slice(0,7) : null; return d ? hist.filter(h=>h.mes>=d) : hist; }
 function analizar(p, m, hist){
   hist = histVigente(p, hist);
@@ -516,7 +518,7 @@ function analizar(p, m, hist){
   let recienAjustado = esUlt && precioMes && n(p.precio) && n(p.precio)<precioMes ? {de:precioMes, a:n(p.precio)} : null;
   // También cuenta un ajuste registrado (Tokko o a mano) en los últimos 60 días antes del cierre del informe.
   if(!recienAjustado && esUlt){ const lim=new Date(finDeMes(m.mes).getTime()-60*86400000).toISOString().slice(0,10);
-    const e=(p.historialPrecios||[]).filter(x=>x.a<x.de && x.a===n(p.precio) && x.fecha>=lim).sort((a,b)=>b.fecha.localeCompare(a.fecha))[0];
+    const e=preciosValidos(p).filter(x=>x.a<x.de && x.a===n(p.precio) && x.fecha>=lim).sort((a,b)=>b.fecha.localeCompare(a.fecha))[0];
     if(e) recienAjustado={de:e.de, a:e.a, fecha:e.fecha}; }
   const hasta = new Date(Math.min(finDeMes(m.mes), new Date()));
   const dias = fechaPubEf(p) ? diasEntre(new Date(fechaPubEf(p)+'T00:00:00'), hasta) : null;
