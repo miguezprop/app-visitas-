@@ -585,6 +585,14 @@ let K={rec:'rec',sug:'precioSug',tx:'texto',ed:'textoEditado'};
 // La recomendación y el precio sugerido son UNO SOLO para la propiedad en ese mes (rec / precioSug / recManual):
 // el mensual, el trimestral y el completo siempre coinciden; si se cambia a mano en uno, cambia en todos.
 // Lo que es propio de cada informe es el texto (cada uno cuenta su período), y se rehace si la recomendación cambia.
+// Texto escrito a mano por el equipo para la recomendación actual (en cualquiera de los tres informes), o null.
+function textoManual(M){
+  for(const [t,e,r,old] of [['textoC','textoEditadoC','textoRecC','recC'],['textoT','textoEditadoT','textoRecT','recT'],['texto','textoEditado','textoRec','rec']]){
+    const para = M[r] ?? (old!=='rec' ? M[old] : null) ?? M.rec;
+    if(M[e] && M[t] && para===M.rec) return M[t];
+  }
+  return null;
+}
 function setTipo(t){ VISTA_TIPO=t; const base={rec:'rec',sug:'precioSug',rm:'recManual'};
   K = t==='trimestral' ? {...base,tx:'textoT',ed:'textoEditadoT',tr:'textoRecT',old:'recT'} : t==='completo' ? {...base,tx:'textoC',ed:'textoEditadoC',tr:'textoRecC',old:'recC'} : {...base,tx:'texto',ed:'textoEditado',tr:'textoRec',old:'rec'}; }
 function mesPub(p, hist){ if(p.fechaPublicacion) return p.fechaPublicacion.slice(0,7); return hist.length? hist[0].mes : null; }
@@ -1099,7 +1107,11 @@ function verInforme(mes, tipo){
   // Recomendación compartida: si nadie la eligió a mano, sale del análisis con toda la historia.
   if(!M.recManual || !M.rec){ M.rec=a.rec; M.precioSug=a.sug; }
   // Texto de este informe: se respeta si fue editado PARA esta misma recomendación; si no, se rehace.
-  if(!M[K.ed] || !M[K.tx] || (recDelTexto && recDelTexto!==M.rec)){ M[K.tx]=textoActual(M.rec,{...a,sug:M.precioSug}); M[K.ed]=false; }
+  if(!M[K.ed] || !M[K.tx] || (recDelTexto && recDelTexto!==M.rec)){
+    // Si el equipo escribió el texto a mano en otro de los informes (para esta misma recomendación), se usa ese en todos.
+    const man = textoManual(M);
+    if(man){ M[K.tx]=man; M[K.ed]=true; } else { M[K.tx]=textoActual(M.rec,{...a,sug:M.precioSug}); M[K.ed]=false; }
+  }
   M[K.tr]=M.rec;
   $('#eTipo').value = VISTA_TIPO;
   $('#eRec').value = MES_ACTUAL[K.rec];
@@ -1121,7 +1133,10 @@ function cambioEditor(campo){
     MES_ACTUAL[K.sug]=n($('#ePrecioSug').value); MES_ACTUAL[K.rm]=true;
     if(!MES_ACTUAL[K.ed]){ const a=anaActual(); MES_ACTUAL[K.tx]=textoActual(MES_ACTUAL[K.rec],{...a,sug:MES_ACTUAL[K.sug]}); $('#eTexto').value=MES_ACTUAL[K.tx]; }
   }
-  if(campo==='texto'){ MES_ACTUAL[K.tx]=$('#eTexto').value; MES_ACTUAL[K.ed]=true; MES_ACTUAL[K.tr]=MES_ACTUAL.rec; MES_ACTUAL.recManual=true; }
+  if(campo==='texto'){ const v=$('#eTexto').value; const M=MES_ACTUAL;
+    // El texto escrito a mano vale para los tres informes (mensual, trimestral y desde la publicación).
+    [['texto','textoEditado','textoRec'],['textoT','textoEditadoT','textoRecT'],['textoC','textoEditadoC','textoRecC']].forEach(([t,e,r])=>{ M[t]=v; M[e]=true; M[r]=M.rec; });
+    M.recManual=true; }
   renderInforme();
   clearTimeout(guardarTimer);
   guardarTimer=setTimeout(async()=>{ try{ const {id:_x, ...mm}=MES_ACTUAL; await datos.guardarMes(ACTUAL.id,MES_ACTUAL.mes,mm); await actualizarUltimo(); }catch(e){ toast('No se pudo guardar el cambio'); } }, 900);
@@ -1130,7 +1145,7 @@ $('#eRec').onchange=()=>cambioEditor('rec');
 $('#eTipo').onchange=()=>cambioEditor('tipo');
 $('#ePrecioSug').oninput=()=>cambioEditor('sug');
 $('#eTexto').oninput=()=>cambioEditor('texto');
-$('#bRegenerar').onclick=()=>{ MES_ACTUAL[K.ed]=false; MES_ACTUAL[K.rm]=false; const a=anaActual(); MES_ACTUAL[K.rec]=a.rec; MES_ACTUAL[K.sug]=a.sug; $('#eRec').value=a.rec; $('#ePrecioSug').value=a.sug??''; $('#eTexto').value=textoActual(MES_ACTUAL[K.rec],{...a,sug:MES_ACTUAL[K.sug]}); MES_ACTUAL[K.tx]=$('#eTexto').value; cambioEditor('x'); };
+$('#bRegenerar').onclick=()=>{ ['textoEditado','textoEditadoT','textoEditadoC'].forEach(k=>MES_ACTUAL[k]=false); MES_ACTUAL[K.ed]=false; MES_ACTUAL[K.rm]=false; const a=anaActual(); MES_ACTUAL[K.rec]=a.rec; MES_ACTUAL[K.sug]=a.sug; $('#eRec').value=a.rec; $('#ePrecioSug').value=a.sug??''; $('#eTexto').value=textoActual(MES_ACTUAL[K.rec],{...a,sug:MES_ACTUAL[K.sug]}); MES_ACTUAL[K.tx]=$('#eTexto').value; cambioEditor('x'); };
 
 function grafico(hist, hastaMes){
   const datosG = hist.filter(h=>h.mes<=hastaMes).slice(-6);
