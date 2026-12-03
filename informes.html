@@ -200,6 +200,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
           <div><label>Moneda</label><select name="moneda"><option value="USD">USD</option><option value="ARS">$ (pesos)</option></select></div>
           <div><label>Precio publicado *</label><input name="precio" type="number" min="0" step="500" required></div>
           <div><label>m² cubiertos</label><input name="m2" type="number" min="0" step="1"></div>
+          <div><label>Volvió a publicarse el</label><input name="fechaRepublicacion" type="date"><div class="ayuda">Si estuvo pausada (alquilada, papeles, etc.): los días publicada se cuentan desde acá.</div></div>
+          <div><label>Situación</label><label style="font-weight:400;display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="alquilada" style="width:auto"> En venta con inquilino</label><label style="font-weight:400;display:flex;gap:6px;align-items:center"><input type="checkbox" name="sinInforme" style="width:auto"> No hacer informe</label></div>
+          <div class="ancho"><label>Nota interna (no sale en el informe)</label><textarea name="notaInterna" style="min-height:60px" placeholder="Ej: tiene una construcción a demoler atrás que espanta a los compradores"></textarea></div>
           <div><label>Propietario</label><input name="propietario"></div>
           <div><label>WhatsApp propietario</label><input name="telPropietario" placeholder="221 555-1234"></div>
           <div class="ancho fila" style="margin-top:4px">
@@ -379,7 +382,11 @@ function diasEntre(a,b){ return Math.max(0, Math.round((b - a)/86400000)) }
 function redondear(v, paso){ paso = paso || (CUR==='ARS'?10000:1000); return Math.round(v/paso)*paso }
 // Ordena direcciones respetando el número de calle (7 antes que 13, 13 antes que 67) y sin distinguir mayúsculas.
 function ordenDir(a,b){ return String(a||'').trim().localeCompare(String(b||'').trim(), 'es', {numeric:true, sensitivity:'base'}); }
-function fechaPubTxt(p){ return p && p.fechaPublicacion ? p.fechaPublicacion.split('-').reverse().join('/') : null; }
+// Fecha desde la que cuenta el tiempo publicada: la de republicación si estuvo en pausa, si no la de Tokko.
+function fechaPubEf(p){ return p ? (p.fechaRepublicacion || p.fechaPublicacion || null) : null; }
+function fechaPubTxt(p){ const f=fechaPubEf(p); return f ? f.split('-').reverse().join('/') : null; }
+// Productos de venta más lenta (lotes, cocheras): se miden con plazos más largos.
+function esLento(p){ return /terreno|lote|cochera/i.test(p && p.tipo || ''); }
 function sinAcentos(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''); }
 function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])) }
 function toast(t){ const e=$('#toast'); e.textContent=t; e.classList.add('on'); clearTimeout(e._t); e._t=setTimeout(()=>e.classList.remove('on'),2600) }
@@ -444,14 +451,16 @@ function contexto(p, m, hist, vZp, prom){
   const ultBaja = bajas[bajas.length-1];
   const consDesdeBaja = ultBaja ? sum(hs.filter(h=>h.mes>=ultBaja.mes), cons) : null;
   const pautas = hs.filter(h=>h.pauta==='si');
-  const dias = p.fechaPublicacion ? diasEntre(new Date(p.fechaPublicacion+'T00:00:00'), new Date(Math.min(finDeMes(m.mes), new Date()))) : null;
+  const fp = fechaPubEf(p);
+  const dias = fp ? diasEntre(new Date(fp+'T00:00:00'), new Date(Math.min(finDeMes(m.mes), new Date()))) : null;
+  const lento = esLento(p), alquilada = !!p.alquilada && p.operacion!=='Alquiler';
   const vistasBajas = (vZp!=null && prom) ? vZp < prom*0.8 : (n(m.vistas)!=null ? n(m.vistas) < UMBRAL.minVistas : false);
   return {
     mesesSinConsultas, desdeSinConsultas, bajas, pctBajado, pIni,
     bajasSinEfecto: !!ultBaja && consDesdeBaja===0,
     cons2:sum(l2,cons), vis2:sum(l2,h=>z(h.visitas)), cons3:sum(l3,cons), vis3:sum(l3,h=>z(h.visitas)), ofe3:sum(l3,h=>z(h.ofertas)),
     pautas, pautaReciente: l3.some(h=>h.pauta==='si'), pautaConsultas: sum(pautas,cons), pautaVisitas: sum(pautas,h=>z(h.visitas)),
-    nueva: dias!=null && dias<45, vieja: dias!=null && dias>365, vZp, prom, vistasBajas,
+    nueva: dias!=null && dias<45, vieja: dias!=null && dias>(lento||alquilada?730:365), lento, alquilada, diasAlerta: UMBRAL.diasAlerta*(lento||alquilada?2:1), vZp, prom, vistasBajas,
     tasaCons: (()=>{ const v=sum(l2,h=>z(n(h.vistasZp)??n(h.vistas))); return v? sum(l2,cons)/v*100 : null; })()
   };
 }
@@ -471,7 +480,7 @@ function analizar(p, m, hist){
   const vistas = n(m.vistas);
   const precio = n(m.precio) ?? n(p.precio);
   const hasta = new Date(Math.min(finDeMes(m.mes), new Date()));
-  const dias = p.fechaPublicacion ? diasEntre(new Date(p.fechaPublicacion+'T00:00:00'), hasta) : null;
+  const dias = fechaPubEf(p) ? diasEntre(new Date(fechaPubEf(p)+'T00:00:00'), hasta) : null;
   const tasaC = vistas ? consultas/vistas*100 : null;
   const tasaV = consultas ? z(m.visitas)/consultas*100 : null;
   const pm2 = (n(p.m2) && precio) ? precio/n(p.m2) : null;
@@ -516,18 +525,18 @@ function analizar(p, m, hist){
   // 0) Más de un año publicada, sin visitas ni ofertas recientes: el mercado ya contestó.
   else if(ctx.vieja && ctx.vis3===0 && ctx.ofe3===0 && ctx.cons3<5){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); }
   // 1) La ven y nadie consulta (2+ meses), o consultan muy poco para lo que la ven: es precio. Más pauta solo trae más gente mirando.
-  else if(!vistasBajas && ctx.mesesSinConsultas>=2){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); }
+  else if(!vistasBajas && ctx.mesesSinConsultas>=((ctx.lento||ctx.alquilada)?4:2)){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); }
   // 2) Casi nadie la ve
   else if(vistasBajas && !ctx.pautaReciente && ctx.mesesSinConsultas<3) rec='pauta';
   else if(vistasBajas && ctx.mesesSinConsultas>=3){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); }   // ya se probó y sigue sin moverse
   else if(vistasBajas) rec='presentacion';                                              // con pauta y aun así poca gente entra: aviso (fotos/título)
   // 3) Pocas consultas para lo que se ve (menos de 3 en 3 meses): precio
-  else if(dias!=null && dias>UMBRAL.diasAlerta && ctx.cons3<3 && ctx.ofe3===0){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); }
+  else if(dias!=null && dias>ctx.diasAlerta && ctx.cons3<3 && ctx.ofe3===0){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); }
   // 4) Consultan pero no visitan: si consultan bastante, es el aviso/la info; si consultan poco para lo que la ven, es precio.
-  else if(ctx.cons2>=3 && ctx.vis2===0){ if(ctx.tasaCons!=null && ctx.tasaCons<1.5){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); } else rec='presentacion'; }
+  else if(ctx.cons2>=3 && ctx.vis2===0 && !ctx.alquilada){ if(ctx.tasaCons!=null && ctx.tasaCons<1.5){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); } else rec='presentacion'; }
   // 5) Visitan pero no ofertan
-  else if(ctx.vis3>=3 && ctx.ofe3===0 && dias!=null && dias>UMBRAL.diasAlerta*1.5){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); }
-  else if(ctx.vis3>=1 && ctx.ofe3===0 && dias!=null && dias>UMBRAL.diasAlerta) rec='mantener-alerta';
+  else if(ctx.vis3>=3 && ctx.ofe3===0 && dias!=null && dias>ctx.diasAlerta*1.5){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); }
+  else if(ctx.vis3>=1 && ctx.ofe3===0 && dias!=null && dias>ctx.diasAlerta) rec='mantener-alerta';
   if(sug!=null && sug>=precio) sug=precioAjustado(precio,p);
 
   // --- Puntos del análisis (hechos) ---
@@ -618,6 +627,9 @@ function textoReco(rec, a, p, m){
   CUR = p.moneda==='ARS' ? 'ARS' : 'USD';
   const sug = a.sug ? usd(a.sug) : null;
   const c = a.ctx || {};
+  const extra = p.operacion==='Alquiler' ? '' : (c.alquilada
+    ? ' Al estar alquilada, el comprador es principalmente un inversor que mira la renta y no puede visitarla cuando quiere: los tiempos son más largos y conviene ofrecérsela también al inquilino actual.'
+    : (c.lento ? ` ${/cochera/i.test(p.tipo||'')?'Las cocheras':'Los lotes'} son un producto de venta más lenta: lo medimos con plazos más largos que una vivienda.` : ''));
   const vistasTxt = (c.vZp!=null && c.prom) ? `El aviso tuvo ${fmt(c.vZp)} vistas en Zonaprop, ${c.vZp>=c.prom*0.95?'en línea con el':'cerca del'} promedio de avisos similares (${fmt(c.prom)})` : (a.vistas!=null ? `El aviso tuvo ${fmt(a.vistas)} vistas en el mes` : '');
   const bajasTxt = c.bajas && c.bajas.length ? ` Ya ajustamos el precio de ${usd(c.pIni)} a ${usd(a.precio)}${c.bajasSinEfecto?' y la respuesta no cambió':''}.` : '';
   const pautaTxt = c.pautas && c.pautas.length ? ` La pauta en redes ya la probamos (${c.pautaConsultas} consultas${c.pautaVisitas?` y ${c.pautaVisitas} visita${c.pautaVisitas>1?'s':''}`:''}), sin que aparezca una oferta.` : '';
@@ -637,7 +649,7 @@ function textoReco(rec, a, p, m){
       ? `La propiedad está respondiendo muy bien: tuvo ${a.consultas} consultas y ${z(m.visitas)} visitas en el mes, señal de que el valor está bien ubicado. Recomendamos mantenerlo y seguir mostrando hasta concretar.`
       : `El valor está bien ubicado: la propiedad recibe consultas (${a.consultas} en el mes) y se están concretando visitas. Recomendamos mantener el valor y seguir mostrándola.`;
   }
-  switch(rec){
+  const _t=(()=>{ switch(rec){
     case 'negociar': return `Recibimos una oferta concreta${n(m.ofertaMax)?` de ${usd(m.ofertaMax)}`:''}. Te proponemos que la conversemos esta semana para definir una contraoferta: hay un comprador interesado y es el mejor momento para cerrar.`;
     case 'bajar':
       if(c.mesesSinConsultas>=2 && !c.vistasBajas) return `${vistasTxt ? vistasTxt+', pero' : 'El aviso se sigue viendo, pero'} desde ${nombreMes(c.desdeSinConsultas)} no recibimos ni una consulta. La propiedad se ve; quienes la ven no la eligen para consultar, y eso indica que el precio quedó por encima de lo que hoy se paga por propiedades similares en la zona.${bajasTxt}${pautaTxt} Más exposición traería más gente mirando, no más interesados. Nuestra recomendación es ajustar el precio${sug?` a ${sug}`:''}, para entrar en la franja en la que busca el comprador de esta zona${a.sug && a.precio>=100000?` (búsquedas de “hasta ${usd(Math.ceil(a.sug/10000)*10000)}”)`:''} y reactivar consultas y visitas.`;
@@ -657,7 +669,8 @@ function textoReco(rec, a, p, m){
       if(a.dias!=null && a.dias<45) return `La propiedad lleva ${a.dias} días publicada: todavía es pronto para sacar conclusiones${a.consultas>=10&&!z(m.visitas)?`, aunque es una señal a seguir que ya hubo ${a.consultas} consultas y ninguna visita${m.devoluciones?` (${esc(m.devoluciones.trim()).toLowerCase()})`:''}`:''}. Recomendamos sostener el precio y volver a medir el mes que viene con un mes completo de datos.`;
       return `Hay movimiento (consultas y visitas), pero todavía sin ofertas. Recomendamos sostener el precio 30 días más; si en el próximo informe no aparece una oferta, conviene revisar el valor.`;
     default: return `La propiedad viene respondiendo bien: hay consultas y visitas en línea con lo esperable. Recomendamos mantener el precio y la estrategia actual, y seguir midiendo mes a mes.`;
-  }
+  } })();
+  return (rec==='negociar')? _t : _t+extra;
 }
 
 /* =========================================================
@@ -686,15 +699,17 @@ async function cargarLista(){
     CUR = p.moneda==='ARS' ? 'ARS' : 'USD';
     const u = p.ultimo;
     const r = u ? RECOS[u.rec] : null;
-    const tag = r ? `<span class="tag ${r.color}">${r.icono} ${r.titulo}</span>` : `<span class="tag gris">Sin informes aún</span>`;
+    const tag = p.sinInforme ? `<span class="tag gris">No se hace informe</span>` : r ? `<span class="tag ${r.color}">${r.icono} ${r.titulo}</span>` : `<span class="tag gris">Sin informes aún</span>`;
+    const sit = [p.alquilada && p.operacion!=='Alquiler' ? 'En venta con inquilino' : '', p.fechaRepublicacion ? 'Republicada el '+p.fechaRepublicacion.split('-').reverse().join('/') : ''].filter(Boolean).join(' · ');
+    const nota = (sit ? `<div class="muted chico" style="margin-top:6px">${esc(sit)}</div>` : '') + (p.notaInterna ? `<div class="chico" style="margin-top:6px;color:var(--azul)">📝 ${esc(p.notaInterna)}</div>` : '');
     const baja = p.bajaTokko ? `<div style="margin-top:6px"><span class="tag gris">Ya no está publicada en Tokko (desde ${esc(p.bajaTokko.split('-').reverse().join('/'))})</span></div>` : '';
-    const pend = (!p.bajaTokko && (!u || u.mes < hoyYM())) ? `<div class="chico" style="color:var(--ambar);margin-top:6px">Falta cargar ${nombreMes(hoyYM())}</div>` : '';
+    const pend = (!p.bajaTokko && !p.sinInforme && (!u || u.mes < hoyYM())) ? `<div class="chico" style="color:var(--ambar);margin-top:6px">Falta cargar ${nombreMes(hoyYM())}</div>` : '';
     const busca = sinAcentos([p.direccion,p.barrio,p.codigo,p.propietario,p.tipo].filter(Boolean).join(' '));
     return `<div class="card prop" data-id="${esc(p.id)}" data-busca="${esc(busca)}"${p.bajaTokko?' style="opacity:.6"':''}>
       <h3>${esc(p.direccion)}</h3>
       <div class="muted chico">${esc([p.tipo,p.barrio].filter(Boolean).join(' · '))}${p.codigo?' · '+esc(p.codigo):''}</div>
       <div style="font-weight:600;margin:8px 0">${usd(n(p.precio))}${p.operacion==='Alquiler'?' <span class="muted chico">/ mes · alquiler</span>':''}</div>
-      ${tag}${baja}
+      ${tag}${baja}${nota}
       ${u?`<div class="muted chico" style="margin-top:6px">Último informe: ${nombreMes(u.mes)} · ${u.consultas} consultas · ${u.visitas} visitas</div>`:''}
       ${pend}
     </div>`;
@@ -710,6 +725,7 @@ async function refrescarUltimos(){
   cargarLista._refrescando=true; let cambio=false;
   try{
     for(const p of PROPS){
+      if(p.sinInforme) continue;
       let hist=[]; try{ hist=await datos.meses(p.id); }catch(e){ continue; }
       const u=hist[hist.length-1];
       if(!u) continue;
@@ -770,7 +786,8 @@ $('#bNueva').onclick=()=>{ ACTUAL={id:nuevoId(), _nueva:true}; HIST=[]; llenarFo
 
 function llenarFormProp(p){
   const f=$('#fProp');
-  ['link','direccion','barrio','codigo','fechaPublicacion','precio','m2','propietario','telPropietario'].forEach(k=>f[k].value=p[k]??'');
+  ['link','direccion','barrio','codigo','fechaPublicacion','fechaRepublicacion','precio','m2','propietario','telPropietario','notaInterna'].forEach(k=>f[k].value=p[k]??'');
+  f.alquilada.checked=!!p.alquilada; f.sinInforme.checked=!!p.sinInforme;
   f.tipo.value = p.tipo || 'Casa'; f.operacion.value = p.operacion || 'Venta'; f.moneda.value = p.moneda || 'USD';
   // Si la propiedad está en Tokko, la fecha de publicación sale de Tokko y no se edita a mano.
   const deTokko = !!(p.codigo && (p.origenTokko || p.fechaDeTokko || /^tk/.test(p.id||'')));
@@ -821,7 +838,8 @@ function renderHist(){
 $('#fProp').onsubmit=async e=>{
   e.preventDefault();
   const f=e.target; const {id:_i, _nueva:_n, ...previo}=ACTUAL; const o={...previo};
-  ['link','direccion','barrio','tipo','codigo','fechaPublicacion','propietario','telPropietario','operacion','moneda'].forEach(k=>o[k]=f[k].value.trim());
+  ['link','direccion','barrio','tipo','codigo','fechaPublicacion','fechaRepublicacion','propietario','telPropietario','operacion','moneda','notaInterna'].forEach(k=>o[k]=f[k].value.trim());
+  o.alquilada=f.alquilada.checked; o.sinInforme=f.sinInforme.checked;
   ['precio','m2'].forEach(k=>o[k]=n(f[k].value)); if(ACTUAL.valorM2Mercado!=null) o.valorM2Mercado=ACTUAL.valorM2Mercado;
   o.actualizado = new Date().toISOString();
   try{ await datos.guardarProp(ACTUAL.id,o); }catch(err){ toast('No se pudo guardar. Probá de nuevo.'); return; }
@@ -942,7 +960,7 @@ async function abrirMesTodos(mes){
   $('#mtTabla').innerHTML='<div class="muted chico">Cargando propiedades…</div>'; $('#mtResumen').innerHTML='';
   try{ PROPS=await datos.props(); }catch(e){ $('#mtTabla').innerHTML='No pude leer los datos. Probá recargar.'; return; }
   MT=[];
-  for(const p of PROPS){ let hist=[]; try{ hist=await datos.meses(p.id); }catch(e){} const m=hist.find(h=>h.mes===mes)||null;
+  for(const p of PROPS){ if(p.sinInforme) continue; let hist=[]; try{ hist=await datos.meses(p.id); }catch(e){} const m=hist.find(h=>h.mes===mes)||null;
     if(!m && p.bajaTokko && p.bajaTokko.slice(0,7) < mes) continue; // ya no estaba publicada ese mes
     MT.push({p, hist, m}); }
   for(const it of MT){
