@@ -498,7 +498,11 @@ function precioObjetivo(precio, p, ctx){
   return x;
 }
 
+// Si la propiedad volvió a publicarse (por ejemplo, se vendió y el nuevo dueño la puso en alquiler),
+// los meses anteriores son de otra etapa y no entran en el análisis ni en los informes.
+function histVigente(p, hist){ const d=p && p.fechaRepublicacion ? p.fechaRepublicacion.slice(0,7) : null; return d ? hist.filter(h=>h.mes>=d) : hist; }
 function analizar(p, m, hist){
+  hist = histVigente(p, hist);
   CUR = p.moneda==='ARS' ? 'ARS' : 'USD';
   const esAlq = p.operacion==='Alquiler';
   const consultas = consTotal(m);
@@ -629,9 +633,10 @@ function textoManual(M){
 }
 function setTipo(t){ VISTA_TIPO=t; const base={rec:'rec',sug:'precioSug',rm:'recManual'};
   K = t==='trimestral' ? {...base,tx:'textoT',ed:'textoEditadoT',tr:'textoRecT',old:'recT'} : t==='completo' ? {...base,tx:'textoC',ed:'textoEditadoC',tr:'textoRecC',old:'recC'} : {...base,tx:'texto',ed:'textoEditado',tr:'textoRec',old:'rec'}; }
-function mesPub(p, hist){ if(p.fechaPublicacion) return p.fechaPublicacion.slice(0,7); return hist.length? hist[0].mes : null; }
+function mesPub(p, hist){ const f=fechaPubEf(p); if(f) return f.slice(0,7); return hist.length? hist[0].mes : null; }
 function rangoMeses(ms){ if(!ms.length) return ''; const f=x=>MESES[+x.mes.slice(5)-1]; return ms.length===1? f(ms[0]) : f(ms[0])+' a '+f(ms[ms.length-1]); }
 function analizarTri(p, m, hist, completo){
+  hist = histVigente(p, hist);
   const a=analizar(p,m,hist);
   const desde=completo ? (mesPub(p,hist)||mesMenos(m.mes,2)) : mesMenos(m.mes,2);
   const meses=hist.filter(h=>h.mes>=desde && h.mes<=m.mes);
@@ -1192,6 +1197,7 @@ $('#eTexto').oninput=()=>cambioEditor('texto');
 $('#bRegenerar').onclick=()=>{ ['textoEditado','textoEditadoT','textoEditadoC'].forEach(k=>MES_ACTUAL[k]=false); MES_ACTUAL[K.ed]=false; MES_ACTUAL[K.rm]=false; const a=anaActual(); MES_ACTUAL[K.rec]=a.rec; MES_ACTUAL[K.sug]=a.sug; $('#eRec').value=a.rec; $('#ePrecioSug').value=a.sug??''; $('#eTexto').value=textoActual(MES_ACTUAL[K.rec],{...a,sug:MES_ACTUAL[K.sug]}); MES_ACTUAL[K.tx]=$('#eTexto').value; cambioEditor('x'); };
 
 function grafico(hist, hastaMes){
+  hist = histVigente(ACTUAL, hist);
   const datosG = hist.filter(h=>h.mes<=hastaMes).slice(-6);
   if(datosG.length<2) return '';
   const W=704, H=170, padL=28, padB=34, padT=12, iw=W-padL-8, ih=H-padB-padT;
