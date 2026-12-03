@@ -429,7 +429,11 @@ const consTotal = h => consOrg(h) + consPauta(h);
 /* Lo que hizo la inmobiliaria en el mes, con datos que ya están cargados */
 function loHecho(p, m, hist){
   const l=[];
-  const port=[]; if(n(m.vistasZp)!=null||m.zpAuto) port.push('Zonaprop'); if(p.codigoIb||n(m.vistasIb)!=null||n(m.vistasIbTotal)!=null) port.push('Inmobusqueda'); if(/miguezpropiedades/.test(p.link||'')||p.codigo) port.push('nuestra web');
+  // Portales: los que figuran en el historial de Tokko (publicada en …) + Inmobusqueda + nuestra web.
+  const finMes=finDeMes(m.mes).toISOString().slice(0,10);
+  const pt=Object.entries(p.portalesTokko||{}).filter(([k,f])=>f<=finMes).map(([k])=>k.split(/\s+Ubicaci/i)[0].trim());
+  const port=[...new Set(pt.length? pt : ((n(m.vistasZp)!=null||m.zpAuto)?['Zonaprop']:[]))];
+  if(p.codigoIb||n(m.vistasIb)!=null||n(m.vistasIbTotal)!=null) port.push('Inmobusqueda'); if(/miguezpropiedades/.test(p.link||'')||p.codigo) port.push('nuestra web');
   if(port.length) l.push(`Publicada en ${port.length>1? port.slice(0,-1).join(', ')+' y '+port[port.length-1] : port[0]}.`);
   const c=consTotal(m); if(c) l.push(`Respondimos ${c===1?'la consulta recibida':`las ${c} consultas recibidas`}.`);
   const env=z(m.envios)+z(m.enviosWa); if(env) l.push(`Enviamos la ficha a <b>${env} interesado${env>1?'s':''}</b> (por email y WhatsApp).`);
@@ -1363,6 +1367,8 @@ async function sincronizarTokko(manual){
     if(d.vuelven.length) partes.push(`${d.vuelven.length} volvieron a publicarse`);
     if(partes.length || manual) toast(partes.length ? 'Tokko: '+partes.join(', ') : 'Todo al día con Tokko');
     if(d.bajasSuspendidas) toast('Tokko devolvió una lista incompleta: no se marcó ninguna baja.');
+    // Historial de Tokko (cambios de precio con fecha y portales donde está publicada)
+    try{ await fetch('/.netlify/functions/sync-tokko-historial',{method:'POST',headers:{Authorization:'Bearer '+token}}); }catch(e){}
     await pintarSyncInfo();
     if(!$('#vLista').classList.contains('oculto')) cargarLista();
   }catch(e){ if(manual) toast('No se pudo conectar para actualizar'); }
