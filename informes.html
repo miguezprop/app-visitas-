@@ -293,6 +293,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
           <option value="reservada">Propiedad reservada / vendida</option>
         </select>
         <div style="margin-top:10px"><label>Precio sugerido (USD)</label><input id="ePrecioSug" type="number" step="500"></div>
+        <div style="margin-top:10px"><label>Respuesta del propietario (uso interno, no sale en el informe)</label>
+          <select id="eRespuesta"><option value="">Sin respuesta todavía</option><option value="acepto">Aceptó la sugerencia</option><option value="no-acepto">No aceptó</option><option value="lo-piensa">Lo está pensando</option></select></div>
         <div style="margin-top:10px"><label>Texto para el propietario</label><textarea id="eTexto" style="min-height:170px"></textarea>
         <div class="ayuda">Podés editarlo; se actualiza en el informe y queda guardado.</div></div>
         <div class="fila" style="margin-top:8px"><button class="btn sec chico" id="bRegenerar">Volver al texto automático</button></div>
@@ -372,6 +374,7 @@ const MESC = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov',
 const n = v => (v===''||v==null||isNaN(+v)) ? null : +v;
 const z = v => n(v)||0;
 const fmt = v => v==null ? '–' : Math.round(v).toLocaleString('es-AR');
+const uno = v => v==null ? '–' : (Math.round(v*10)/10).toLocaleString('es-AR');
 let CUR='USD';
 const usd = v => v==null ? '–' : (CUR==='ARS'?'$ ':'USD ') + Math.round(v).toLocaleString('es-AR');
 const pct = v => v==null ? '–' : (Math.round(v*10)/10).toLocaleString('es-AR')+'%';
@@ -403,6 +406,13 @@ const UMBRAL = { minVistas:150, minTasaConsulta:1.0, sobreMercado:8, diasAlerta:
 // Ajuste sugerido en ventas según el precio (USD): hasta 100 mil 3%, de 100 a 200 mil 5%, más de 200 mil 6%
 const ESCALONES_BAJA = [ {hasta:100000, pct:0.03}, {hasta:200000, pct:0.05}, {hasta:Infinity, pct:0.06} ];
 function precioAjustado(precio, p){ if(p && p.moneda==='ARS') return redondear(precio*0.95); const e=ESCALONES_BAJA.find(x=>precio<=x.hasta); return redondear(precio*(1-e.pct), 1000); }
+// Ventas (criterio de Miguez): cuántas consultas por mes indican que el precio está bien ubicado. A más precio, menos consultas hacen falta.
+const CONS_ESPERADAS = [ {hasta:80000, n:10}, {hasta:150000, n:6}, {hasta:250000, n:4}, {hasta:Infinity, n:2} ];
+function consEsperadas(precio){ return (CONS_ESPERADAS.find(x=>precio<=x.hasta)||{n:2}).n; }
+// Para sugerir una baja hacen falta entre 60 y 90 días con el mismo precio (el doble en lotes, cocheras y propiedades con inquilino).
+// Única excepción: un mes completo sin ninguna consulta ni visita.
+const VENTANA = { min:60, plena:90 };
+const RESPUESTAS = { 'acepto':'✅ El dueño aceptó', 'no-acepto':'✖ El dueño no aceptó', 'lo-piensa':'… El dueño lo está pensando' };
 const ALQ = { minConsultas:3, muchasVisitas:3 }; // alquileres: menos de 3 consultas en el mes = valor alto; 3 o más visitas = valor muy bien
 const RECOS = {
   'mantener':        {titulo:'Mantener el precio', color:'verde', icono:'✓'},
@@ -471,6 +481,13 @@ function contexto(p, m, hist, vZp, prom){
   const fp = fechaPubEf(p);
   const dias = fp ? diasEntre(new Date(fp+'T00:00:00'), new Date(Math.min(finDeMes(m.mes), new Date()))) : null;
   const lento = esLento(p), alquilada = !!p.alquilada && p.operacion!=='Alquiler';
+  // Desde cuándo está el precio actual: la publicación o el último cambio de precio (lo que sea más reciente).
+  const finM = new Date(Math.min(finDeMes(m.mes), new Date())), finTxt = finM.toISOString().slice(0,10);
+  const cambios = bajas.map(b=>b.fecha||b.mes+'-01').concat(preciosValidos(p).map(e=>e.fecha)).filter(x=>x && x<=finTxt);
+  const fechaPrecio = [fp, ...cambios].filter(Boolean).sort().pop() || null;
+  const diasPrecio = fechaPrecio ? diasEntre(new Date(fechaPrecio+'T00:00:00'), finM) : null;
+  const hsPrecio = fechaPrecio ? l3.filter(h=>h.mes>=fechaPrecio.slice(0,7)) : l3;
+  const consMes = hsPrecio.length ? sum(hsPrecio,cons)/hsPrecio.length : null;
   const vistasBajas = (vZp!=null && prom) ? vZp < prom*0.8 : (n(m.vistas)!=null ? n(m.vistas) < UMBRAL.minVistas : false);
   return {
     mesesSinConsultas, desdeSinConsultas, bajas, pctBajado, pIni,
@@ -478,6 +495,7 @@ function contexto(p, m, hist, vZp, prom){
     cons2:sum(l2,cons), vis2:sum(l2,h=>z(h.visitas)), cons3:sum(l3,cons), vis3:sum(l3,h=>z(h.visitas)), ofe3:sum(l3,h=>z(h.ofertas)),
     pautas, pautaReciente: l3.some(h=>h.pauta==='si'), pautaConsultas: sum(pautas,cons), pautaVisitas: sum(pautas,h=>z(h.visitas)),
     vistasBuenas: (vZp!=null && prom) ? vZp >= prom : false,
+    diasPrecio, fechaPrecio, consMes, visPrecio: sum(hsPrecio,h=>z(h.visitas)),
     nueva: dias!=null && dias<45, vieja: dias!=null && dias>(lento||alquilada?730:365), lento, alquilada, diasAlerta: UMBRAL.diasAlerta*(lento||alquilada?2:1), vZp, prom, vistasBajas,
     tasaCons: (()=>{ const v=sum(l2,h=>z(n(h.vistasZp)??n(h.vistas))); return v? sum(l2,cons)/v*100 : null; })()
   };
@@ -569,20 +587,24 @@ function analizar(p, m, hist){
   }
   else if(!precio || precio<100) rec='mantener-alerta';                                // sin precio cargado: no se puede opinar del valor
   else if(z(m.ofertas)>0) rec='negociar';
-  else if(ctx.nueva) rec='mantener-alerta';                                             // menos de 45 días: medir antes de tocar el precio
-  else if(difMerc!=null && difMerc>UMBRAL.sobreMercado){ rec='bajar'; sug=redondear(ref*n(p.m2)*1.03); }
-  // 0) Más de un año publicada, sin visitas ni ofertas recientes: el mercado ya contestó.
-  else if(ctx.vieja && ctx.vis3===0 && ctx.ofe3===0 && ctx.cons3<5){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); }
-  // 1) La ven y nadie consulta (2+ meses): es precio. Más pauta solo trae más gente mirando.
-  else if(!vistasBajas && ctx.mesesSinConsultas>=((ctx.lento||ctx.alquilada)?4:2)){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); }
-  // 2) Casi nadie la ve: la pauta no lo resuelve (sirve cuando ya hay vistas orgánicas); es precio.
-  else if(vistasBajas && ctx.cons3<5){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); }
-  // 3) Pocas consultas en 3 meses: precio
-  else if(dias!=null && dias>ctx.diasAlerta && ctx.cons3<3 && ctx.ofe3===0){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); }
-  // 4) Consultan pero no visitan: si consultan bastante, es el aviso/la info; si consultan poco para lo que la ven, es precio.
-  else if(ctx.cons2>=3 && ctx.vis2===0 && !ctx.alquilada){ if(ctx.tasaCons!=null && ctx.tasaCons<1.5){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); } else rec='presentacion'; }
-  // 5) Más de 90 días sin ofertas: con pocas visitas (menos de 6 en 3 meses) es precio; con muchas visitas, un ajuste chico.
-  else if(dias!=null && dias>ctx.diasAlerta && ctx.ofe3===0){ rec='bajar'; if(ctx.vis3>=6){ sug=ajusteChico(precio,p); ctx.ajusteChico=true; } else sug=precioObjetivo(precio,p,ctx); }
+  else {
+    // Ventas: se mide con las consultas por mes que se esperan para su precio y con 60-90 días con el mismo precio.
+    const k=(ctx.lento||ctx.alquilada)?2:1, esp=consEsperadas(precio), dP=ctx.diasPrecio, cm=ctx.consMes??consultas;
+    ctx.esperadas=esp;
+    // Un mes completo sin ninguna consulta ni visita: vieron el precio y nadie avanzó. Es la única baja que se sugiere antes de los 60 días.
+    const nadie = consultas===0 && z(m.visitas)===0 && dP!=null && dP>=30 && (k===1 || ctx.mesesSinConsultas>=2);
+    if(nadie){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); ctx.nadie=true; }
+    else if(ctx.nueva) rec='mantener-alerta';
+    else if(dP!=null && dP<VENTANA.min*k){ rec='mantener-alerta'; ctx.pocosDias=true; }      // todavía no hay 60 días con este precio
+    else if(cm < esp*0.5){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); }                     // muy pocas consultas para su precio
+    else if(cm < esp){                                                                          // pocas: más cerca de ajustar que de sostener
+      if(dP==null || dP>=VENTANA.plena*k){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); }
+      else { rec='mantener-alerta'; ctx.cercaAjuste=true; } }
+    else if(ctx.visPrecio===0 && !ctx.alquilada) rec='presentacion';                            // consultan bien pero nadie visita: el aviso/la info
+    else if((dP==null || dP>=VENTANA.plena*k) && ctx.ofe3===0 && ctx.vis3>=6){ rec='bajar'; sug=ajusteChico(precio,p); ctx.ajusteChico=true; } // muchas visitas, sin ofertas: ajuste chico
+    else if((dP==null || dP>=VENTANA.plena*k) && ctx.ofe3===0 && ctx.vis3<3){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); ctx.pocasVisitas=true; } // 1 o 2 visitas en 3 meses: precio
+    else rec='mantener';
+  }
   // Pauta: solo cuando la propiedad ya tiene vistas orgánicas que valen la pena (en el promedio o arriba) y genera consultas:
   // ahí la pauta potencia algo que funciona. Si no la ven o no consultan, la pauta es tirar plata.
   if(!esAlq && (rec==='mantener'||rec==='mantener-alerta') && !m.reservada && !ctx.nueva && ctx.vistasBuenas && ctx.cons2>=3 && !ctx.pautaReciente && ctx.ofe3===0) rec='pauta';
@@ -719,11 +741,14 @@ function textoReco(rec, a, p, m){
   const _t=(()=>{ switch(rec){
     case 'negociar': return `Recibimos una oferta concreta${n(m.ofertaMax)?` de ${usd(m.ofertaMax)}`:''}. Te proponemos que la conversemos esta semana para definir una contraoferta: hay un comprador interesado y es el mejor momento para cerrar.`;
     case 'bajar':
+      if(c.nadie && c.mesesSinConsultas<2) return `En ${nombreMes(m.mes)} no recibimos ninguna consulta ni hicimos visitas. ${vistasTxt ? vistasTxt+': la' : 'La'} propiedad se ve, pero quienes ven el aviso y el precio no avanzan, y eso indica que el valor quedó por encima de lo que hoy se paga por propiedades similares en la zona.${bajasTxt} Recomendamos ajustar el precio${sug?` a ${sug}`:''} para empezar a generar consultas.`;
       if(c.mesesSinConsultas>=2 && !c.vistasBajas) return `${vistasTxt ? vistasTxt+', pero' : 'El aviso se sigue viendo, pero'} desde ${nombreMes(c.desdeSinConsultas)} no recibimos ni una consulta. La propiedad se ve; quienes la ven no la eligen para consultar, y eso indica que el precio quedó por encima de lo que hoy se paga por propiedades similares en la zona.${bajasTxt}${pautaTxt} Más exposición traería más gente mirando, no más interesados. Nuestra recomendación es ajustar el precio${sug?` a ${sug}`:''}, para entrar en la franja en la que busca el comprador de esta zona${a.sug && a.precio>=100000?` (búsquedas de “hasta ${usd(Math.ceil(a.sug/10000)*10000)}”)`:''} y reactivar consultas y visitas.`;
       if(c.ajusteChico) return `En los últimos meses la propiedad tuvo ${c.vis3} visitas, una buena señal de interés, pero ninguna oferta. Con ese nivel de visitas no hace falta un cambio grande: recomendamos un ajuste chico del precio${sug?`, a ${sug}`:''}, para que quienes ya la vieron se animen a ofertar.`;
       if(c.vistasBajas) return `${vistasTxt ? vistasTxt.replace('en línea con el','por debajo del').replace('cerca del','por debajo del')+', y' : 'El aviso llega a poca gente y'} en los últimos meses recibió muy pocas consultas (${c.cons3}). Cuando una propiedad casi no se elige ni para entrar al aviso, la pauta no lo resuelve: lo que más mueve la aguja es el precio.${bajasTxt} Recomendamos ajustarlo${sug?` a ${sug}`:''} para que vuelva a competir en los portales.`;
       if(c.vistasBajas && c.mesesSinConsultas>=3) return `El aviso llega a poca gente y desde ${nombreMes(c.desdeSinConsultas)} no recibimos consultas.${pautaTxt}${bajasTxt} Cuando un aviso deja de aparecer y de generar interés por tanto tiempo, lo que más mueve la aguja es el precio. Recomendamos ajustarlo${sug?` a ${sug}`:''} y, con el nuevo valor, darle un impulso con pauta para que los portales vuelvan a mostrarla.`;
       if(c.vieja && c.vis3===0) return `La propiedad lleva ${a.dias} días publicada (más de un año) y en los últimos meses no tuvo visitas ni ofertas${a.consultas?` (solo ${a.consultas} consulta${a.consultas>1?'s':''} en ${nombreMes(m.mes)})`:''}. Con ese tiempo en el mercado, el comprador ya la conoce y la descartó al precio actual; además, los portales muestran menos los avisos viejos.${bajasTxt} Recomendamos ajustar el precio${sug?` a ${sug}`:''} y republicar el aviso con el nuevo valor para que vuelva a aparecer como novedad.`;
+      if(c.pocasVisitas) return `En los últimos meses la propiedad recibió consultas (${c.cons3}), pero apenas ${c.vis3===0?'ninguna visita':c.vis3===1?'una visita':c.vis3+' visitas'} y ninguna oferta. Cuando el interesado conoce el precio y no avanza a verla, es porque encuentra opciones mejores por ese valor.${bajasTxt} Recomendamos ajustar el precio${sug?` a ${sug}`:''} para que esas consultas se conviertan en visitas.`;
+      if(c.consMes!=null && c.esperadas && c.consMes<c.esperadas && !c.ajusteChico) return `Con el precio actual, la propiedad viene recibiendo ${uno(c.consMes)} consulta${uno(c.consMes)==='1'?'':'s'} por mes${c.vis3?` y ${c.vis3} visita${c.vis3>1?'s':''} en los últimos meses`:''}, sin ofertas. Para una propiedad de este valor, cuando el precio está bien ubicado esperamos al menos ${c.esperadas} consultas por mes.${bajasTxt}${pautaTxt} Recomendamos ajustar el precio${sug?` a ${sug}`:''} para entrar en la franja en la que busca el comprador${a.sug && a.precio>=100000?` (búsquedas de “hasta ${usd(Math.ceil(a.sug/10000)*10000)}”)`:''} y reactivar consultas y visitas.`;
       if(c.cons3<3 && !c.vistasBajas) return `${vistasTxt ? vistasTxt+', pero' : 'El aviso se ve, pero'} en los últimos meses llegaron muy pocas consultas (${c.cons3}) y ninguna oferta. La propiedad se ve; quienes la ven no la eligen para consultar, y eso indica que el precio quedó por encima de lo que hoy se paga por propiedades similares.${bajasTxt}${pautaTxt} Recomendamos ajustar el precio${sug?` a ${sug}`:''} para reactivar consultas y visitas.`;
       if(c.cons2>=3 && c.vis2===0) return `Llegaron ${c.cons2} consultas en los últimos dos meses, pero son pocas para la cantidad de gente que ve el aviso y ninguna terminó en visita: cuando conocen el precio, no avanzan.${bajasTxt} Recomendamos ajustar el precio${sug?` a ${sug}`:''} para que esas consultas se conviertan en visitas.`;
       if(c.vis3>=3) return `En los últimos meses la propiedad tuvo ${c.vis3} visitas pero ninguna oferta: la gente viene, la ve y no avanza. Eso suele indicar que, en persona, el precio no se justifica frente a otras opciones de la zona.${bajasTxt} Recomendamos ajustar el precio${sug?` a ${sug}`:''} para convertir ese interés en una propuesta.`;
@@ -738,6 +763,8 @@ function textoReco(rec, a, p, m){
       if(c.noPublicada) return `La propiedad volvió a publicarse el ${fechaPubTxt(p)}: en este período no estuvo publicada, así que todavía no hay datos para analizar el precio. La medimos en el próximo informe.`;
       if(c.recienAjustado) return `Ya ajustamos el precio de ${usd(c.recienAjustado.de)} a ${usd(c.recienAjustado.a)}. Recomendamos sostener el nuevo valor y medir el mes que viene cómo responden las consultas y las visitas.`;
       if(!a.precio || a.precio<100) return `Falta cargar el precio publicado de la propiedad para poder analizar el valor. Con los datos del mes: ${a.consultas} consulta${a.consultas===1?'':'s'} y ${z(m.visitas)} visita${z(m.visitas)===1?'':'s'}.`;
+      if(c.pocosDias && !(a.dias!=null && a.dias<45)) return `Con el precio actual la propiedad lleva ${c.diasPrecio} días publicada. Para decidir un cambio de valor necesitamos entre 60 y 90 días de datos con el mismo precio, así que recomendamos sostenerlo y volver a medir el mes que viene (${a.consultas} consulta${a.consultas===1?'':'s'} y ${z(m.visitas)} visita${z(m.visitas)===1?'':'s'} en ${nombreMes(m.mes)}).`;
+      if(c.cercaAjuste) return `La propiedad recibe consultas (${uno(c.consMes)} por mes en promedio), pero menos de las que esperamos para su valor (${c.esperadas} o más por mes) y todavía sin ofertas. Como no cumplió 90 días con este precio, recomendamos sostenerlo 30 días más; si las consultas no suben, en el próximo informe vamos a proponer un ajuste.`;
       if(a.dias!=null && a.dias<45) return `La propiedad lleva ${a.dias} días publicada: todavía es pronto para sacar conclusiones${a.consultas>=10&&!z(m.visitas)?`, aunque es una señal a seguir que ya hubo ${a.consultas} consultas y ninguna visita${m.devoluciones?` (${esc(m.devoluciones.trim()).toLowerCase()})`:''}`:''}. Recomendamos sostener el precio y volver a medir el mes que viene con un mes completo de datos.`;
       return `Hay movimiento (consultas y visitas), pero todavía sin ofertas. Recomendamos sostener el precio 30 días más; si en el próximo informe no aparece una oferta, conviene revisar el valor.`;
     default: if(c.recienAjustado) return `Ya ajustamos el precio de ${usd(c.recienAjustado.de)} a ${usd(c.recienAjustado.a)}. Con el movimiento que viene teniendo (${a.consultas} consulta${a.consultas===1?'':'s'} y ${z(m.visitas)} visita${z(m.visitas)===1?'':'s'} en el mes), recomendamos sostener el nuevo valor y medir el mes que viene cómo responde.`;
@@ -782,7 +809,7 @@ async function cargarLista(){
       <h3>${esc(p.direccion)}</h3>
       <div class="muted chico">${esc([p.tipo,p.barrio].filter(Boolean).join(' · '))}${p.codigo?' · '+esc(p.codigo):''}</div>
       <div style="font-weight:600;margin:8px 0">${usd(n(p.precio))}${p.operacion==='Alquiler'?' <span class="muted chico">/ mes · alquiler</span>':''}</div>
-      ${tag}${baja}${nota}
+      ${tag}${u&&u.respuesta&&RESPUESTAS[u.respuesta]?` <span class="tag gris">${RESPUESTAS[u.respuesta]}</span>`:''}${baja}${nota}
       ${u?`<div class="muted chico" style="margin-top:6px">Último informe: ${nombreMes(u.mes)} · ${u.consultas} consultas · ${u.visitas} visitas</div>`:''}
       ${pend}
     </div>`;
@@ -803,9 +830,9 @@ async function refrescarUltimos(){
       const u=hist[hist.length-1];
       if(!u) continue;
       const a=analizar(p,u,hist);
-      const nuevo={mes:u.mes, rec:(u.recManual&&u.rec)? u.rec : (u.reservada?'reservada':a.rec), consultas:a.consultas, visitas:z(u.visitas)};
+      const nuevo={mes:u.mes, rec:(u.recManual&&u.rec)? u.rec : (u.reservada?'reservada':a.rec), consultas:a.consultas, visitas:z(u.visitas), respuesta:u.respuestaDueno||null};
       const v=p.ultimo||{};
-      if(v.mes!==nuevo.mes || v.rec!==nuevo.rec || v.consultas!==nuevo.consultas || v.visitas!==nuevo.visitas){
+      if(v.mes!==nuevo.mes || v.rec!==nuevo.rec || (v.respuesta||null)!==nuevo.respuesta || v.consultas!==nuevo.consultas || v.visitas!==nuevo.visitas){
         p.ultimo=nuevo; cambio=true;
         const {id,_nueva,...o}=p; try{ await datos.guardarProp(id,o); }catch(e){}
       }
@@ -961,7 +988,7 @@ $('#fMes').onsubmit=async e=>{
 };
 async function actualizarUltimo(){
   const u = HIST[HIST.length-1];
-  if(u){ const a=analizar(ACTUAL,u,HIST); ACTUAL.ultimo={mes:u.mes, rec:u.rec||a.rec, consultas:a.consultas, visitas:z(u.visitas)}; }
+  if(u){ const a=analizar(ACTUAL,u,HIST); ACTUAL.ultimo={mes:u.mes, rec:u.rec||a.rec, consultas:a.consultas, visitas:z(u.visitas), respuesta:u.respuestaDueno||null}; }
   else delete ACTUAL.ultimo;
   const {id,_nueva,...o}=ACTUAL;
   try{ await datos.guardarProp(id,o); }catch(e){}
@@ -1048,7 +1075,7 @@ async function abrirMesTodos(mes){
       const {id:_x, ...mm}=it.m;
       try{ await datos.guardarMes(it.p.id,mes,mm); }catch(e){}
       const ult=it.hist[it.hist.length-1];
-      if(ult && ult.mes===mes){ it.p.ultimo={mes, rec:it.m.rec, consultas:a.consultas, visitas:z(it.m.visitas)}; const {id,...o}=it.p; try{ await datos.guardarProp(id,o); }catch(e){} }
+      if(ult && ult.mes===mes){ it.p.ultimo={mes, rec:it.m.rec, consultas:a.consultas, visitas:z(it.m.visitas), respuesta:it.m.respuestaDueno||null}; const {id,...o}=it.p; try{ await datos.guardarProp(id,o); }catch(e){} }
     }
   }
   try{ const e=await datos.estado(); if(e && e.mes===mes && e.generado && !e.revisado){ await datos.guardarEstado({...e, revisado:new Date().toISOString()}); } }catch(e){}
@@ -1167,6 +1194,7 @@ function verInforme(mes, tipo){
   $('#eTipo').value = VISTA_TIPO;
   $('#eRec').value = MES_ACTUAL[K.rec];
   $('#ePrecioSug').value = MES_ACTUAL[K.sug] ?? '';
+  $('#eRespuesta').value = MES_ACTUAL.respuestaDueno || '';
   $('#eTexto').value = MES_ACTUAL[K.tx];
   renderInforme();
   ir('vInforme');
@@ -1184,6 +1212,7 @@ function cambioEditor(campo){
     MES_ACTUAL[K.sug]=n($('#ePrecioSug').value); MES_ACTUAL[K.rm]=true;
     if(!MES_ACTUAL[K.ed]){ const a=anaActual(); MES_ACTUAL[K.tx]=textoActual(MES_ACTUAL[K.rec],{...a,sug:MES_ACTUAL[K.sug]}); $('#eTexto').value=MES_ACTUAL[K.tx]; }
   }
+  if(campo==='respuesta'){ MES_ACTUAL.respuestaDueno=$('#eRespuesta').value||null; MES_ACTUAL.fechaRespuesta=MES_ACTUAL.respuestaDueno?new Date().toISOString().slice(0,10):null; }
   if(campo==='texto'){ const v=$('#eTexto').value; const M=MES_ACTUAL;
     // El texto escrito a mano vale para los tres informes (mensual, trimestral y desde la publicación).
     [['texto','textoEditado','textoRec'],['textoT','textoEditadoT','textoRecT'],['textoC','textoEditadoC','textoRecC']].forEach(([t,e,r])=>{ M[t]=v; M[e]=true; M[r]=M.rec; });
@@ -1196,6 +1225,7 @@ $('#eRec').onchange=()=>cambioEditor('rec');
 $('#eTipo').onchange=()=>cambioEditor('tipo');
 $('#ePrecioSug').oninput=()=>cambioEditor('sug');
 $('#eTexto').oninput=()=>cambioEditor('texto');
+$('#eRespuesta').onchange=()=>cambioEditor('respuesta');
 $('#bRegenerar').onclick=()=>{ ['textoEditado','textoEditadoT','textoEditadoC'].forEach(k=>MES_ACTUAL[k]=false); MES_ACTUAL[K.ed]=false; MES_ACTUAL[K.rm]=false; const a=anaActual(); MES_ACTUAL[K.rec]=a.rec; MES_ACTUAL[K.sug]=a.sug; $('#eRec').value=a.rec; $('#ePrecioSug').value=a.sug??''; $('#eTexto').value=textoActual(MES_ACTUAL[K.rec],{...a,sug:MES_ACTUAL[K.sug]}); MES_ACTUAL[K.tx]=$('#eTexto').value; cambioEditor('x'); };
 
 function grafico(hist, hastaMes){
