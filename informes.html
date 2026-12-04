@@ -493,7 +493,7 @@ function contexto(p, m, hist, vZp, prom){
     mesesSinConsultas, desdeSinConsultas, bajas, pctBajado, pIni,
     bajasSinEfecto: !!ultBaja && consDesdeBaja===0,
     cons2:sum(l2,cons), vis2:sum(l2,h=>z(h.visitas)), cons3:sum(l3,cons), vis3:sum(l3,h=>z(h.visitas)), ofe3:sum(l3,h=>z(h.ofertas)),
-    pautas, pautaReciente: l3.some(h=>h.pauta==='si'), pautaConsultas: sum(pautas,cons), pautaVisitas: sum(pautas,h=>z(h.visitas)),
+    pautas, pautaReciente: l3.some(h=>h.pauta==='si'), pautaConPrecio: hsPrecio.some(h=>h.pauta==='si'), pautaConsultas: sum(pautas,cons), pautaVisitas: sum(pautas,h=>z(h.visitas)),
     vistasBuenas: (vZp!=null && prom) ? vZp >= prom : false,
     diasPrecio, fechaPrecio, consMes, visPrecio: sum(hsPrecio,h=>z(h.visitas)),
     nueva: dias!=null && dias<45, vieja: dias!=null && dias>(lento||alquilada?730:365), lento, alquilada, diasAlerta: UMBRAL.diasAlerta*(lento||alquilada?2:1), vZp, prom, vistasBajas,
@@ -608,6 +608,9 @@ function analizar(p, m, hist){
   }
   // Pauta: solo cuando la propiedad ya tiene vistas orgánicas que valen la pena (en el promedio o arriba) y genera consultas:
   // ahí la pauta potencia algo que funciona. Si no la ven o no consultan, la pauta es tirar plata.
+  // Criterio de Miguez: si la propiedad tiene vistas orgánicas por encima del promedio pero pocas consultas, antes de bajar
+  // se prueba una pauta chica durante 30 días para medir. Si ya hubo pauta con este precio y no alcanzó, ahí sí se ajusta.
+  if(!esAlq && rec==='bajar' && !ctx.ajusteChico && !ctx.pocasVisitas && ctx.vistasBuenas && !ctx.pautaConPrecio && !ctx.pautaReciente){ rec='pauta'; ctx.pautaAntesDeBajar=sug; sug=null; }
   if(!esAlq && (rec==='mantener'||rec==='mantener-alerta') && !m.reservada && !ctx.nueva && ctx.vistasBuenas && ctx.cons2>=3 && !ctx.pautaReciente && ctx.ofe3===0) rec='pauta';
   if(sug!=null && sug>=precio) sug=precioAjustado(precio,p);
   // Si el precio se acaba de ajustar, primero hay que medir el efecto: no se sugiere otra baja.
@@ -755,7 +758,8 @@ function textoReco(rec, a, p, m){
       if(c.cons2>=3 && c.vis2===0) return `Llegaron ${c.cons2} consultas en los últimos dos meses, pero son pocas para la cantidad de gente que ve el aviso y ninguna terminó en visita: cuando conocen el precio, no avanzan.${bajasTxt} Recomendamos ajustar el precio${sug?` a ${sug}`:''} para que esas consultas se conviertan en visitas.`;
       if(c.vis3>=3) return `En los últimos meses la propiedad tuvo ${c.vis3} visitas pero ninguna oferta: la gente viene, la ve y no avanza. Eso suele indicar que, en persona, el precio no se justifica frente a otras opciones de la zona.${bajasTxt} Recomendamos ajustar el precio${sug?` a ${sug}`:''} para convertir ese interés en una propuesta.`;
       return `La propiedad está teniendo exposición, pero el interés no se está convirtiendo en consultas, visitas y ofertas.${bajasTxt} Nuestra recomendación es ajustar el precio${sug?` a ${sug}`:' levemente'}, para quedar en línea con lo que hoy se está vendiendo en la zona y reactivar las consultas.`;
-    case 'pauta': if(c.vZp===0) return `El aviso no registró vistas en Zonaprop en el mes: hay que revisar que esté publicado y activo en el portal. Una vez corregido, sumar pauta en redes durante el próximo mes y volver a medir en 30 días.`;
+    case 'pauta': if(c.pautaAntesDeBajar!=null) return `El aviso tiene muy buena exposición: en Zonaprop tuvo ${fmt(c.vZp)} vistas en el último mes, contra un promedio de ${fmt(c.prom)} en avisos similares. Pero esa exposición todavía no se está convirtiendo en consultas (${a.consultas} en ${nombreMes(m.mes)}${c.vis3?` y ${c.vis3} visita${c.vis3>1?'s':''} en los últimos meses`:''}).${bajasTxt} Antes de tocar el precio, te proponemos sumar una pauta chica en redes durante 30 días para medir si, llegando a más compradores, aparecen consultas y visitas. Si en el próximo informe no mejora, el paso siguiente es ajustar el precio a ${usd(c.pautaAntesDeBajar)}.`;
+      if(c.vZp===0) return `El aviso no registró vistas en Zonaprop en el mes: hay que revisar que esté publicado y activo en el portal. Una vez corregido, sumar pauta en redes durante el próximo mes y volver a medir en 30 días.`;
       if(c.vistasBuenas) return `La propiedad tiene buena respuesta orgánica: ${fmt(c.vZp)} vistas en Zonaprop (por encima del promedio de ${fmt(c.prom)}) y ${c.cons2} consultas en los últimos dos meses. El precio está funcionando; es el momento de potenciarla con pauta paga en redes para llegar a más compradores y acelerar las visitas y la oferta.`;
       return `${vistasTxt ?vistasTxt.replace('en línea con el','por debajo del').replace('cerca del','por debajo del')+': el' : 'El'} aviso está llegando a poca gente, así que todavía no se puede leer si el precio es el correcto. Antes de tocarlo, te recomendamos sumar pauta paga en redes durante el próximo mes para multiplicar la exposición, y volver a medir en 30 días.`;
     case 'presentacion':
