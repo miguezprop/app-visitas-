@@ -608,9 +608,9 @@ function analizar(p, m, hist){
   }
   // Pauta: solo cuando la propiedad ya tiene vistas orgánicas que valen la pena (en el promedio o arriba) y genera consultas:
   // ahí la pauta potencia algo que funciona. Si no la ven o no consultan, la pauta es tirar plata.
-  // Criterio de Miguez: si la propiedad tiene vistas orgánicas por encima del promedio pero pocas consultas, antes de bajar
+  // Criterio de Miguez: si la propiedad tiene vistas orgánicas muy por encima del promedio (50% o más) pero pocas consultas, antes de bajar
   // se prueba una pauta chica durante 30 días para medir. Si ya hubo pauta con este precio y no alcanzó, ahí sí se ajusta.
-  if(!esAlq && rec==='bajar' && !ctx.ajusteChico && !ctx.pocasVisitas && ctx.vistasBuenas && !ctx.pautaConPrecio && !ctx.pautaReciente){ rec='pauta'; ctx.pautaAntesDeBajar=sug; sug=null; }
+  if(!esAlq && rec==='bajar' && !ctx.ajusteChico && !ctx.pocasVisitas && ctx.vZp!=null && ctx.prom && ctx.vZp>=ctx.prom*1.5 && !ctx.pautaConPrecio && !ctx.pautaReciente){ rec='pauta'; ctx.pautaAntesDeBajar=sug; sug=null; }
   if(!esAlq && (rec==='mantener'||rec==='mantener-alerta') && !m.reservada && !ctx.nueva && ctx.vistasBuenas && ctx.cons2>=3 && !ctx.pautaReciente && ctx.ofe3===0) rec='pauta';
   if(sug!=null && sug>=precio) sug=precioAjustado(precio,p);
   // Si el precio se acaba de ajustar, primero hay que medir el efecto: no se sugiere otra baja.
