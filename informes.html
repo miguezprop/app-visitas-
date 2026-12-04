@@ -595,12 +595,12 @@ function analizar(p, m, hist){
     const nadie = consultas===0 && z(m.visitas)===0 && dP!=null && dP>=30 && (k===1 || ctx.mesesSinConsultas>=2);
     if(nadie){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); ctx.nadie=true; }
     else if(ctx.nueva) rec='mantener-alerta';
-    else if(dP!=null && dP<VENTANA.min*k){ rec='mantener-alerta'; ctx.pocosDias=true; }      // todavía no hay 60 días con este precio
+    else if(dP!=null && dP<VENTANA.min*k && cm<esp){ rec='mantener-alerta'; ctx.pocosDias=true; }   // pocas consultas, pero todavía no hay 60 días con este precio
     else if(cm < esp*0.5){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); }                     // muy pocas consultas para su precio
     else if(cm < esp){                                                                          // pocas: más cerca de ajustar que de sostener
       if(dP==null || dP>=VENTANA.plena*k){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); }
       else { rec='mantener-alerta'; ctx.cercaAjuste=true; } }
-    else if(ctx.visPrecio===0 && !ctx.alquilada) rec='presentacion';                            // consultan bien pero nadie visita: el aviso/la info
+    else if(ctx.vis2===0 && ctx.cons2>=3 && !ctx.alquilada) rec='presentacion';                 // consultan bien pero nadie visita en dos meses: el aviso/la info
     else if((dP==null || dP>=VENTANA.plena*k) && ctx.ofe3===0 && ctx.vis3>=6){ rec='bajar'; sug=ajusteChico(precio,p); ctx.ajusteChico=true; } // muchas visitas, sin ofertas: ajuste chico
     else if((dP==null || dP>=VENTANA.plena*k) && ctx.ofe3===0 && ctx.vis3<3){ rec='bajar'; sug=precioObjetivo(precio,p,ctx); ctx.pocasVisitas=true; } // 1 o 2 visitas en 3 meses: precio
     else rec='mantener';
